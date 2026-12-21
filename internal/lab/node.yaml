@@ -42,4 +42,25 @@ provision:
     chmod 600 /etc/netplan/90-seatrials.yaml
     netplan apply
     printf '10.110.0.11 cka-cp\n10.110.0.12 cka-w1\n' >> /etc/hosts
+    # The shell of the exam hosts: the alias k with Bash completion, yq, and no messages at login.
+    apt-get update -q
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq bash-completion
+    # yq v4 (mikefarah/yq). The yq package of Ubuntu is another tool, with jq's syntax.
+    arch=$(dpkg --print-architecture)
+    case $arch in
+      amd64) sum=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9 ;;
+      arm64) sum=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9 ;;
+    esac
+    curl -fsSL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_$arch"
+    echo "$sum  /usr/local/bin/yq" | sha256sum -c -
+    chmod 755 /usr/local/bin/yq
+    cat > /etc/bash.seatrials <<'EOF'
+    alias k=kubectl
+    if command -v kubectl >/dev/null; then
+      source <(kubectl completion bash)
+      complete -o default -F __start_kubectl k
+    fi
+    EOF
+    echo '[ -f /etc/bash.seatrials ] && . /etc/bash.seatrials' >> /etc/bash.bashrc
+    chmod -x /etc/update-motd.d/*
     touch /etc/seatrials-node

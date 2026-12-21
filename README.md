@@ -54,6 +54,12 @@ After the first check, press `s` to read the solution.
 
 <img src="docs/images/check.png" width="720" alt="A solved task, with the points of each check">
 
+To work inside a node, as in the exam, open a shell there. The nodes have the tools of the exam hosts: `kubectl` with the alias `k` and Bash completion, `yq`, `curl`, `wget` and `man`. Use `sudo -i` to be root.
+
+```bash
+seatrials ssh cka-cp
+```
+
 The first start creates the VMs and the cluster, so it takes about 5 minutes. After that, a task is ready in about 2 minutes. A bar shows the progress, and it learns the times of your computer.
 
 <img src="docs/images/start.png" width="520" alt="The progress of the first start">
