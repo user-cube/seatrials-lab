@@ -1,0 +1,63 @@
+title: Give a Pod a persistent volume
+domain: Storage
+minutes: 12
+lab: cluster
+
+statement: |
+  The PersistentVolume `site-pv` keeps the files of a website, in the folder
+  `/srv/site` of `cka-w1`. The PersistentVolumeClaim `site` in the
+  namespace `web` should use it, but it is `Pending`.
+
+  ## Requirements
+
+  - The PersistentVolumeClaim `site` in `web` is `Bound` to `site-pv`
+  - A Pod called `site` in `web`, with the image `nginx:alpine`, mounts the claim at `/usr/share/nginx/html`
+  - The Pod `site` serves the page that is already in the volume
+  - Do not change `site-pv`, and do not delete the files in `/srv/site`
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-w1]
+    script: files.sh
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The claim site is Bound to site-pv
+    points: 4
+    node: cka-cp
+    expected: Bound, site-pv
+    run: |
+      phase=$(kubectl get pvc site -n web -o jsonpath='{.status.phase}' 2>/dev/null)
+      volume=$(kubectl get pvc site -n web -o jsonpath='{.spec.volumeName}' 2>/dev/null)
+      echo "${phase:-missing}, ${volume:-no volume}"
+      [ "$phase" = Bound ] && [ "$volume" = site-pv ]
+  - name: The Pod site serves the page from the volume
+    points: 4
+    node: cka-cp
+    expected: the page from the volume
+    run: |
+      claim=$(kubectl get pod site -n web -o jsonpath='{.spec.volumes[*].persistentVolumeClaim.claimName}' 2>/dev/null)
+      page=$(kubectl exec -n web site -- wget -qO- -T 3 http://localhost 2>/dev/null)
+      if [ "$claim" = site ] && echo "$page" | grep -q 'Kept on a persistent volume'; then echo 'the page from the volume'; else echo 'not the page from the volume'; exit 1; fi
