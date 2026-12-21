@@ -1,0 +1,65 @@
+title: Repair name resolution in the cluster
+domain: Services and Networking
+minutes: 10
+lab: cluster
+
+statement: |
+  Pods can not find Services by name any more:
+  `kubectl exec -n shop deploy/client -- nslookup web.shop.svc.cluster.local` fails.
+
+  Find the cause and repair it.
+
+  ## Requirements
+
+  - CoreDNS has 2 Pods ready
+  - Pods resolve the names of Services, such as `web.shop.svc.cluster.local`
+  - Pods still resolve names outside the cluster, such as `kubernetes.io`
+  - Do not change the kubelet, the Pods or the Service `kube-dns`
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: CoreDNS has 2 Pods ready
+    points: 2
+    node: cka-cp
+    expected: 2 of 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment coredns -n kube-system -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 2 Pods ready"
+      [ "$ready" = 2 ]
+  - name: Pods resolve the names of Services
+    points: 4
+    node: cka-cp
+    expected: web.shop.svc.cluster.local resolves
+    run: |
+      if kubectl exec -n shop deploy/client -- nslookup -timeout=2 web.shop.svc.cluster.local >/dev/null 2>&1; then echo 'web.shop.svc.cluster.local resolves'; else echo 'web.shop.svc.cluster.local does not resolve'; exit 1; fi
+  - name: Pods resolve names outside the cluster
+    points: 2
+    node: cka-cp
+    expected: kubernetes.io resolves
+    run: |
+      if kubectl exec -n shop deploy/client -- nslookup -timeout=2 kubernetes.io >/dev/null 2>&1; then echo 'kubernetes.io resolves'; else echo 'kubernetes.io does not resolve'; exit 1; fi

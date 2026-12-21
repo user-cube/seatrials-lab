@@ -1,0 +1,66 @@
+title: Expose an application with Services
+domain: Services and Networking
+minutes: 10
+lab: cluster
+
+statement: |
+  The Deployment `web` in the namespace `shop` runs, but its Service `web`
+  does not answer: `kubectl exec -n shop deploy/client -- wget -qO- -T 2 web`
+  fails.
+
+  ## Requirements
+
+  - The Service `web` answers on port 80 inside the cluster, with the page of the Pods of `web`
+  - A new Service `web-public` of type `NodePort` answers on port `30080` of every node
+  - Do not change the Deployment `web`
+
+  ## Good to know
+
+  - The nodes are `cka-cp` (`10.110.0.11`) and `cka-w1` (`10.110.0.12`)
+  - `curl` is installed on the nodes
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Service web answers inside the cluster
+    points: 4
+    node: cka-cp
+    expected: the page of the web Pods
+    run: |
+      page=$(kubectl exec -n shop deploy/client -- wget -qO- -T 3 http://web 2>/dev/null)
+      if echo "$page" | grep -q 'Welcome to nginx'; then echo 'the page of the web Pods'; else echo 'no answer'; exit 1; fi
+  - name: web-public answers on port 30080 of every node
+    points: 4
+    node: cka-cp
+    expected: cka-cp answers, cka-w1 answers
+    run: |
+      ok=0; found=()
+      for n in cka-cp=10.110.0.11 cka-w1=10.110.0.12; do
+        if curl -s --max-time 3 "http://${n#*=}:30080" | grep -q 'Welcome to nginx'; then found+=("${n%=*} answers"); else found+=("${n%=*} does not answer"); ok=1; fi
+      done
+      echo "${found[0]}, ${found[1]}"
+      exit $ok
