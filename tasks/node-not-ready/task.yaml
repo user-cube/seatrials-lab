@@ -9,19 +9,30 @@ statement: |
 
   Find the cause and repair the node.
 
-  **Requirements**
+  ## Requirements
 
   - `cka-w1` is `Ready`
   - The repair still works after `cka-w1` restarts
   - The Deployment `web` has 2 Pods ready
   - Do not remove the node from the cluster, and do not change the Deployment
 
-  **Nodes**
+  ## Nodes
 
-  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
-  use `sudo` without a password.
+  Open a shell on a node. You can use `sudo` without a password.
 
-  To use `kubectl` from your computer, run `eval "$(seatrials env)"` first.
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
 
 setup:
   - nodes: [cka-cp]

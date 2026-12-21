@@ -10,14 +10,23 @@ statement: |
 
   Find the causes and repair the control plane.
 
-  **Requirements**
+  ## Requirements
 
   - The API server answers
   - Every control plane component is ready
   - The Deployment `web` has 2 Pods ready, without changes to the Deployment
 
-  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
-  use `sudo` without a password.
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
 
 setup:
   - nodes: [cka-cp]

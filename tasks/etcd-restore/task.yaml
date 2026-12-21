@@ -7,20 +7,29 @@ statement: |
   Someone deleted the namespace `shop` by mistake. There is a snapshot of etcd
   from before that, on `cka-cp`: `/opt/backup/etcd.db`.
 
-  **Requirements**
+  ## Requirements
 
   - Save a snapshot of the **current** state in `/opt/backup/before-restore.db`
   - Then restore etcd from `/opt/backup/etcd.db`
   - The namespace `shop` is back, and its Deployment `web` has 2 Pods ready
   - Do not create the namespace or the Deployment again by hand
 
-  **Good to know**
+  ## Good to know
 
   - etcd runs as a static Pod on `cka-cp`
   - `etcdctl` and `etcdutl` are installed on `cka-cp`
 
-  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
-  use `sudo` without a password.
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
 
 setup:
   - nodes: [cka-cp]
