@@ -8,7 +8,7 @@ Hands-on practice for the Certified Kubernetes Administrator (CKA) exam. `seatri
 
 ![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
 
-It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, with eight tasks for now.
+It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, with twelve tasks for now.
 
 ## What you need
 
@@ -70,6 +70,10 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `network-policy` | Services and Networking | 10 min |
 | `service-exposure` | Services and Networking | 10 min |
 | `dns-repair` | Services and Networking | 10 min |
+| `rollout-rollback` | Workloads and Scheduling | 8 min |
+| `pod-scheduling` | Workloads and Scheduling | 10 min |
+| `app-config` | Workloads and Scheduling | 10 min |
+| `volume-claim` | Storage | 12 min |
 | `api-server-down` | Troubleshooting | 15 min |
 | `node-not-ready` | Troubleshooting | 10 min |
 

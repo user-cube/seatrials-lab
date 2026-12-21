@@ -1,0 +1,62 @@
+title: Roll back a broken update
+domain: Workloads and Scheduling
+minutes: 8
+lab: cluster
+
+statement: |
+  Someone updated the Deployment `web` in the namespace `shop`, and the
+  update never finished: `kubectl rollout status deployment/web -n shop` waits forever.
+
+  ## Requirements
+
+  - `web` goes back to the image it had before the update, with 3 Pods ready and up to date
+  - From now on, an update never leaves fewer than 3 Pods ready: set `maxUnavailable` to `0` and `maxSurge` to `1`
+  - Do not delete the Deployment
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: web runs the previous image with 3 Pods up to date
+    points: 5
+    node: cka-cp
+    expected: nginx:stable-alpine, 3 up to date, 3 ready
+    run: |
+      image=$(kubectl get deployment web -n shop -o jsonpath='{.spec.template.spec.containers[0].image}') || exit 1
+      up=$(kubectl get deployment web -n shop -o jsonpath='{.status.updatedReplicas}')
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}')
+      all=$(kubectl get deployment web -n shop -o jsonpath='{.status.replicas}')
+      echo "$image, ${up:-0} up to date, ${ready:-0} ready"
+      [ "$image" = nginx:stable-alpine ] && [ "$up" = 3 ] && [ "$ready" = 3 ] && [ "$all" = 3 ]
+  - name: Updates keep 3 Pods ready
+    points: 3
+    node: cka-cp
+    expected: maxUnavailable 0, maxSurge 1
+    run: |
+      u=$(kubectl get deployment web -n shop -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}') || exit 1
+      s=$(kubectl get deployment web -n shop -o jsonpath='{.spec.strategy.rollingUpdate.maxSurge}')
+      echo "maxUnavailable $u, maxSurge $s"
+      [ "$u" = 0 ] && [ "$s" = 1 ]

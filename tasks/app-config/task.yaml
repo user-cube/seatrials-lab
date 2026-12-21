@@ -1,0 +1,68 @@
+title: Give an application its configuration
+domain: Workloads and Scheduling
+minutes: 10
+lab: cluster
+
+statement: |
+  The Deployment `api` in the namespace `shop` needs its configuration.
+  The ConfigMap `api-config` already exists.
+
+  ## Requirements
+
+  - Create the Secret `api-secret` in `shop`, with the key `token` and the value `s3a-trials-42`
+  - The containers of `api` have the environment variable `MODE`, from the key `mode` of `api-config`
+  - The containers of `api` have the file `/etc/api/token`, from the key `token` of `api-secret`
+  - `api` has 2 Pods ready
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Secret api-secret has the token
+    points: 2
+    node: cka-cp
+    expected: token s3a-trials-42
+    run: |
+      t=$(kubectl get secret api-secret -n shop -o jsonpath='{.data.token}' 2>/dev/null | base64 -d)
+      echo "token ${t:-missing}"
+      [ "$t" = s3a-trials-42 ]
+  - name: The Pods have MODE from the ConfigMap
+    points: 3
+    node: cka-cp
+    expected: MODE=production, 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment api -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      mode=$(kubectl exec -n shop deploy/api -- printenv MODE 2>/dev/null)
+      echo "MODE=${mode:-missing}, ${ready:-0} Pods ready"
+      [ "$mode" = production ] && [ "$ready" = 2 ]
+  - name: The Pods have the token in /etc/api/token
+    points: 3
+    node: cka-cp
+    expected: s3a-trials-42
+    run: |
+      t=$(kubectl exec -n shop deploy/api -- cat /etc/api/token 2>/dev/null)
+      echo "${t:-no file}"
+      [ "$t" = s3a-trials-42 ]

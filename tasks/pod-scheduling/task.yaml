@@ -1,0 +1,64 @@
+title: Schedule Pods on a dedicated node
+domain: Workloads and Scheduling
+minutes: 10
+lab: cluster
+
+statement: |
+  The Deployment `report` in the namespace `batch` has 2 Pods, and both are
+  `Pending`. The node `cka-w1` is reserved for it.
+
+  Make the Pods run.
+
+  ## Requirements
+
+  - Both Pods of `report` run on `cka-w1`, and nowhere else
+  - Each container requests `250m` of CPU and `256Mi` of memory, with a memory limit of `256Mi`
+  - Keep the taint and the labels of `cka-w1`
+  - Do not change the nodes in any other way
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Pods of report run on cka-w1, which keeps its taint
+    points: 5
+    node: cka-cp
+    expected: 2 Pods ready on cka-w1, taint dedicated=reports:NoSchedule
+    run: |
+      ready=$(kubectl get pods -n batch -l app=report --field-selector spec.nodeName=cka-w1 -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -c True)
+      others=$(kubectl get pods -n batch -l app=report -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | grep -vc '^cka-w1$')
+      taint=$(kubectl get node cka-w1 -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{" "}{end}')
+      echo "$ready Pods ready on cka-w1, taint ${taint:-none}"
+      [ "$ready" = 2 ] && [ "$others" = 0 ] && echo "$taint" | grep -q 'dedicated=reports:NoSchedule'
+  - name: The containers request 250m of CPU and 256Mi of memory
+    points: 3
+    node: cka-cp
+    expected: requests 250m and 256Mi, limit 256Mi
+    run: |
+      r=$(kubectl get deployment report -n batch -o jsonpath='{.spec.template.spec.containers[0].resources}') || exit 1
+      cpu=$(echo "$r" | jq -r '.requests.cpu // "none"'); mem=$(echo "$r" | jq -r '.requests.memory // "none"'); lim=$(echo "$r" | jq -r '.limits.memory // "none"')
+      echo "requests $cpu and $mem, limit $lim"
+      [ "$cpu" = 250m ] && [ "$mem" = 256Mi ] && [ "$lim" = 256Mi ]
