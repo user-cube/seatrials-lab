@@ -1,0 +1,12 @@
+{
+  "name": "seatrials-release",
+  "private": true,
+  "description": "Only for the release job in .github/workflows/test.yml. The tool itself does not need Node.",
+  "engines": {
+    "node": ">=26.13"
+  },
+  "devDependencies": {
+    "conventional-changelog-conventionalcommits": "10.4.3",
+    "semantic-release": "26.0.3"
+  }
+}

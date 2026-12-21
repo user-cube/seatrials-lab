@@ -1,0 +1,15 @@
+name: Idea
+description: A new task or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would it help you practice or do?
+      description: For a task, name the topic of the public CKA curriculum. Never use content from the real exam.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?

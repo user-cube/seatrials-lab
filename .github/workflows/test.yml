@@ -1,0 +1,86 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  # On main a run may be publishing a release, so it always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test ./...
+      - run: shellcheck -S warning tasks/*/*.sh
+
+  # Reads the commits since the last release and publishes a new one on GitHub when they need it: see .releaserc.json.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.repository == 'user-cube/seatrials-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit and tag
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # This job can write to the repository, so every package comes from a lockfile and none runs a script when installed.
+      - run: npm ci --prefix .github/release --ignore-scripts
+      - id: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          .github/release/node_modules/.bin/semantic-release
+          git fetch --tags
+          echo "tag=$(git tag --points-at HEAD 'v*' | head -1)" >> "$GITHUB_OUTPUT"
+
+  # Adds the binaries to the release and updates the formula in user-cube/homebrew-tap.
+  binaries:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # One token for both repositories. The app must be installed in both.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          app-id: ${{ secrets.DEVOPS_BUDDY_APP_ID }}
+          private-key: ${{ secrets.DEVOPS_BUDDY_PRIVATE_KEY }}
+          repositories: |
+            seatrials-lab
+            homebrew-tap
+          permission-contents: write
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}

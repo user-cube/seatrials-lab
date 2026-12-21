@@ -1,0 +1,65 @@
+title: Restore etcd from a snapshot
+domain: Cluster Architecture, Installation and Configuration
+minutes: 15
+lab: cluster
+
+statement: |
+  Someone deleted the namespace `shop` by mistake. There is a snapshot of etcd
+  from before that, on `cka-cp`: `/opt/backup/etcd.db`.
+
+  **Requirements**
+
+  - Save a snapshot of the **current** state in `/opt/backup/before-restore.db`
+  - Then restore etcd from `/opt/backup/etcd.db`
+  - The namespace `shop` is back, and its Deployment `web` has 2 Pods ready
+  - Do not create the namespace or the Deployment again by hand
+
+  **Good to know**
+
+  - etcd runs as a static Pod on `cka-cp`
+  - `etcdctl` and `etcdutl` are installed on `cka-cp`
+
+  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
+  use `sudo` without a password.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: restore.sh
+  - nodes: [cka-cp, cka-w1]
+    script: kubelet.sh
+
+checks:
+  - name: There is a snapshot of the state before the restore
+    points: 2
+    node: cka-cp
+    expected: a valid snapshot in /opt/backup/before-restore.db, newer than the backup
+    run: |
+      file=/opt/backup/before-restore.db
+      [ -f $file ] || { echo "there is no file $file"; exit 1; }
+      revision() { etcdutl snapshot status "$1" -w json 2> /dev/null | grep -o '"revision":[0-9]*' | cut -d: -f2; }
+      new=$(revision $file)
+      old=$(revision /opt/backup/etcd.db)
+      [ -n "$new" ] || { echo "$file is not a valid snapshot"; exit 1; }
+      echo "a snapshot of revision $new, and the backup has revision $old"
+      [ "$new" -gt "$old" ] && [ "$new" -lt 1000000000 ]
+  - name: The namespace shop comes from the backup
+    points: 4
+    node: cka-cp
+    expected: the namespace shop, created before the backup
+    run: |
+      created=$(kubectl get namespace shop -o jsonpath='{.metadata.creationTimestamp}') || exit 1
+      echo "the namespace shop, created at $created"
+      [ "$(date -d "$created" +%s)" -le "$(stat -c %Y /opt/backup/etcd.db)" ] &&
+        [ "$(kubectl get configmap prices -n shop -o jsonpath='{.data.coffee}')" = 2 ]
+  - name: The Deployment web has 2 Pods ready
+    points: 2
+    node: cka-cp
+    expected: 2 of 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 2 Pods ready"
+      [ "$ready" = 2 ]

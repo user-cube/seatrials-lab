@@ -37,6 +37,8 @@ apt-get install -y kubelet kubeadm kubectl
 apt-mark hold kubelet kubeadm kubectl
 ```
 
+The package `cri-tools` is optional. It has `crictl`, which shows the containers of a node when `kubectl` does not work.
+
 ## 2. Create the control plane
 
 On `cka-cp`:

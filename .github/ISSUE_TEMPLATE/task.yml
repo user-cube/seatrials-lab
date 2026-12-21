@@ -1,0 +1,21 @@
+name: Problem in a task
+description: A correct solution that does not pass, a confusing text or something out of date
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: '**Never include content from the real exam.**'
+  - type: input
+    id: task
+    attributes:
+      label: Task
+      placeholder: node-not-ready
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: If a check failed, add what "seatrials check" printed and how you solved the task
+    validations:
+      required: true

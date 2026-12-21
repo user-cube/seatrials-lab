@@ -1,0 +1,82 @@
+# Restore etcd from a snapshot
+
+Do every step on `cka-cp`, except the last part of step 4.
+
+## 1. Find how etcd runs
+
+```bash
+sudo grep -E 'data-dir|listen-client|cert-file|key-file|trusted-ca' /etc/kubernetes/manifests/etcd.yaml
+```
+
+You need the address, the data folder and the three certificate files: `--trusted-ca-file`, `--cert-file` and `--key-file`.
+
+## 2. Save the current state
+
+Use the three files from step 1:
+
+```bash
+sudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 \
+  --cacert=<trusted-ca-file> --cert=<cert-file> --key=<key-file> \
+  snapshot save /opt/backup/before-restore.db
+```
+
+Check that the file is valid:
+
+```bash
+sudo etcdutl snapshot status /opt/backup/before-restore.db -w table
+```
+
+## 3. Restore the backup to a new folder
+
+Stop the control plane first. The kubelet stops a static Pod when its file leaves the folder:
+
+```bash
+sudo mkdir -p /root/manifests
+sudo sh -c 'mv /etc/kubernetes/manifests/*.yaml /root/manifests/'
+sudo crictl ps
+```
+
+Wait until `etcd` and `kube-apiserver` are not in the list. Then restore:
+
+```bash
+sudo etcdutl snapshot restore /opt/backup/etcd.db --data-dir /var/lib/etcd-restored \
+  --bump-revision 1000000000 --mark-compacted
+```
+
+A restore takes the cluster back in time. The last two options make every client, such as the kubelet, read the state again.
+
+## 4. Start etcd with the new folder
+
+In `/root/manifests/etcd.yaml`, change the volume `etcd-data`. The option `--data-dir` stays the same, because it is the path inside the container:
+
+```yaml
+- hostPath:
+    path: /var/lib/etcd-restored
+    type: DirectoryOrCreate
+  name: etcd-data
+```
+
+Put the files back:
+
+```bash
+sudo sh -c 'mv /root/manifests/*.yaml /etc/kubernetes/manifests/'
+```
+
+Then restart the kubelet on `cka-cp` **and** on `cka-w1`, so it runs the Pods of the backup again:
+
+```bash
+sudo systemctl restart kubelet
+```
+
+## 5. Confirm
+
+`kubectl` answers again in about 1 minute:
+
+```bash
+kubectl get all,configmap -n shop
+```
+
+## Read more
+
+- [Operating etcd clusters for Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/)
+- [etcd disaster recovery](https://etcd.io/docs/v3.6/op-guide/recovery/)

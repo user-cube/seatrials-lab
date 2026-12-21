@@ -1,0 +1,86 @@
+title: Upgrade a cluster with kubeadm
+domain: Cluster Architecture, Installation and Configuration
+minutes: 25
+lab: cluster
+
+statement: |
+  The cluster runs Kubernetes 1.37. Upgrade it to **1.38** with `kubeadm`.
+
+  **Requirements**
+
+  - The control plane components run version **1.38** (any patch version)
+  - `kubelet` runs version **1.38** on `cka-cp` and on `cka-w1`
+  - Drain each node before you upgrade its `kubelet`
+  - At the end, both nodes are `Ready` and accept new Pods
+  - The Deployment `web` in the namespace `shop` has 2 Pods ready
+
+  **Good to know**
+
+  The nodes get their packages from the repository for 1.37, and each minor
+  version has its own repository. The file is
+  `/etc/apt/sources.list.d/kubernetes.list`.
+
+  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
+  use `sudo` without a password.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp, cka-w1]
+    script: kubeadm.sh
+  - nodes: [cka-cp]
+    script: control-plane.sh
+  - nodes: [cka-w1]
+    script: node-config.sh
+  - nodes: [cka-cp]
+    script: kubelet.sh
+  - nodes: [cka-cp]
+    script: swap.sh
+  - nodes: [cka-w1]
+    script: kubelet.sh
+  - nodes: [cka-cp]
+    script: finish.sh
+
+checks:
+  - name: The control plane components run version 1.38
+    points: 4
+    node: cka-cp
+    expected: kube-apiserver, kube-controller-manager and kube-scheduler on v1.38.x
+    run: |
+      s=$(kubectl get pods -n kube-system -l tier=control-plane -o jsonpath='{range .items[*]}{.spec.containers[0].image} {.status.containerStatuses[0].ready}{"\n"}{end}') || exit 1
+      s=$(grep -v /etcd: <<< "$s" | sed 's#.*/##' | sort)
+      echo "$s" | sed 's/ true$//; s/ false$/ (not ready)/' | paste -sd, - | sed 's/,/, /g'
+      [ "$(grep -cE '^kube-(apiserver|controller-manager|scheduler):v1\.38\.[0-9]+ true$' <<< "$s")" = 3 ]
+  - name: cka-cp runs version 1.38 and accepts Pods
+    points: 2
+    node: cka-cp
+    expected: v1.38.x, Ready=True, not cordoned
+    run: |
+      s=$(kubectl get node cka-cp -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      cordoned=$(kubectl get node cka-cp -o jsonpath='{.spec.unschedulable}')
+      [ "$cordoned" = true ] && s="$s, cordoned" || s="$s, not cordoned"
+      echo "$s"
+      [[ $s == v1.38.*", Ready=True, not cordoned" ]]
+  - name: cka-w1 runs version 1.38 and accepts Pods
+    points: 2
+    node: cka-cp
+    expected: v1.38.x, Ready=True, not cordoned
+    run: |
+      s=$(kubectl get node cka-w1 -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      cordoned=$(kubectl get node cka-w1 -o jsonpath='{.spec.unschedulable}')
+      [ "$cordoned" = true ] && s="$s, cordoned" || s="$s, not cordoned"
+      echo "$s"
+      [[ $s == v1.38.*", Ready=True, not cordoned" ]]
+  - name: The Deployment web runs on the upgraded cluster
+    points: 2
+    node: cka-cp
+    expected: 2 of 2 Pods ready, on a node with v1.38.x
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      node=$(kubectl get pods -n shop -l app=web -o jsonpath='{.items[0].spec.nodeName}')
+      [ -n "$node" ] || { echo "${ready:-0} of 2 Pods ready, on no node"; exit 1; }
+      version=$(kubectl get node "$node" -o jsonpath='{.status.nodeInfo.kubeletVersion}')
+      echo "${ready:-0} of 2 Pods ready, on a node with $version"
+      [ "$ready" = 2 ] && [[ $version == v1.38.* ]]

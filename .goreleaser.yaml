@@ -1,0 +1,42 @@
+# Builds the tool for each release and updates its formula in user-cube/homebrew-tap.
+version: 2
+project_name: seatrials
+
+builds:
+  - main: ./cmd/seatrials
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X github.com/user-cube/seatrials-lab/internal/cli.version={{ .Version }}"]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md, LICENSE]
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# semantic-release writes the notes.
+changelog:
+  disable: true
+
+brews:
+  - repository:
+      owner: user-cube
+      name: homebrew-tap
+    directory: Formula
+    homepage: https://github.com/user-cube/seatrials-lab
+    description: Hands-on CKA practice on local virtual machines
+    license: MIT
+    dependencies:
+      - name: lima
+    install: |
+      bin.install "seatrials"
+      generate_completions_from_executable(bin/"seatrials", "completion")
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/seatrials version")

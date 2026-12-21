@@ -1,0 +1,57 @@
+title: Repair a control plane that does not work
+domain: Troubleshooting
+minutes: 15
+lab: cluster
+
+statement: |
+  Someone changed the control plane on `cka-cp`. Now `kubectl` can not connect
+  to the cluster. Before that, the new Deployment `web` in the namespace `shop`
+  was already stuck: its Pods did not start.
+
+  Find the causes and repair the control plane.
+
+  **Requirements**
+
+  - The API server answers
+  - Every control plane component is ready
+  - The Deployment `web` has 2 Pods ready, without changes to the Deployment
+
+  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
+  use `sudo` without a password.
+
+setup:
+  - nodes: [cka-cp]
+    script: scheduler.sh
+  - nodes: [cka-cp]
+    script: api-server.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The API server answers
+    points: 4
+    node: cka-cp
+    expected: ok
+    run: |
+      s=$(kubectl get --raw /readyz 2>&1 | tail -1)
+      echo "$s"
+      [ "$s" = ok ]
+  - name: Every control plane component is ready
+    points: 2
+    node: cka-cp
+    expected: 4 of 4 components ready
+    run: |
+      s=$(kubectl get pods -n kube-system -l tier=control-plane -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].ready}{"\n"}{end}') || exit 1
+      ready=$(grep -c ' true$' <<< "$s")
+      echo "$ready of 4 components ready"
+      [ "$ready" = 4 ]
+  - name: The Deployment web has 2 Pods ready
+    points: 2
+    node: cka-cp
+    expected: 2 of 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 2 Pods ready"
+      [ "$ready" = 2 ]

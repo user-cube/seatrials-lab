@@ -1,0 +1,63 @@
+# Contributing
+
+Problems and ideas are welcome in the [issues](https://github.com/user-cube/seatrials-lab/issues/new/choose). For a new task, open an idea first, so nobody writes the same one twice.
+
+**Never add content from the real exam or from a paid course.** Choose topics from the public [CKA curriculum](https://github.com/cncf/curriculum).
+
+## Run the code
+
+You need [Lima](https://lima-vm.io/docs/installation/) and [Go](https://go.dev/doc/install) 1.27 or later. [`bin/seatrials`](bin/seatrials) builds the tool when the code changes, and then runs it:
+
+```bash
+bin/seatrials list
+```
+
+If you use [direnv](https://direnv.net/), add `PATH_add bin` to its file in this folder, and the `seatrials` command works as soon as you enter.
+
+Set `SEATRIALS_HOME` to another folder to keep your own lab apart. Only one lab can run at a time.
+
+## Test
+
+```bash
+go test ./...
+```
+
+## Add a task
+
+A task is a folder in [`tasks/`](tasks), and it needs no Go code:
+
+| File | Content |
+|---|---|
+| `task.yaml` | The text, the domain, the time, the steps and the checks |
+| `solution.md` | The explanation |
+| `*.sh` | The scripts for the setup and the solution. They run as root in the VMs |
+
+Two rules:
+
+1. A check looks at the result, not at the commands. Any correct way to solve the task must pass.
+2. Every check fails after the setup, and passes after the solution. Test this on real VMs:
+
+   ```bash
+   go run ./cmd/seatrials verify <task>
+   ```
+
+## Update the website
+
+The [Sea Trials](https://seatrials.ruicoelho.dev) website shows the same tasks. After a change, export them to its repository:
+
+```bash
+go run ./cmd/seatrials export > ../seatrials/public/exams/cka/lab.json
+```
+
+## Titles and releases
+
+The title of a pull request becomes the commit on `main`, and decides the next version:
+
+| Title | Version |
+|---|---|
+| `fix: ...` | 1.0.0 to 1.0.1 |
+| `feat: ...` | 1.0.0 to 1.1.0 |
+| `feat!: ...` | 1.0.0 to 2.0.0 |
+| `docs:`, `test:`, `ci:`, `chore:` | no release |
+
+Each release builds the binaries and updates the formula in [homebrew-tap](https://github.com/user-cube/homebrew-tap).

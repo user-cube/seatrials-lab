@@ -1,24 +1,33 @@
 # Sea Trials Lab
 
+[![Test](https://github.com/user-cube/seatrials-lab/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/user-cube/seatrials-lab/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/user-cube/seatrials-lab)](https://github.com/user-cube/seatrials-lab/releases)
+[![License: MIT](https://img.shields.io/github/license/user-cube/seatrials-lab)](LICENSE)
+
 Hands-on practice for the Certified Kubernetes Administrator (CKA) exam. `seatrials` prepares a problem on a real cluster, in virtual machines on your computer, and checks your result.
 
-This is a prototype with two tasks. It is not an official product of the CNCF or the Linux Foundation, and nothing here comes from the real exam.
+![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
+
+It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, with five tasks for now.
 
 ## What you need
 
 - macOS or Linux (tested only on a Mac with Apple silicon)
-- [Lima](https://lima-vm.io/docs/installation/) 2.0 or later
-- [Go](https://go.dev/doc/install) 1.27 or later, to build the tool
+- [Lima](https://lima-vm.io/docs/installation/) 2.0 or later. Homebrew installs it with the tool
 - 4 GB of free memory and about 10 GB of disk
 - `kubectl`, only if you want to use it from your computer
 
 ## Install
 
 ```bash
-go install ./cmd/seatrials
+brew install user-cube/tap/seatrials
 ```
 
-To work on the code, use [`bin/seatrials`](bin/seatrials) instead. It builds the tool when the code changes, and then runs it. If you use [direnv](https://direnv.net/), add `PATH_add bin` to its file in this folder, and the `seatrials` command works as soon as you enter.
+Without Homebrew, install Lima and [Go](https://go.dev/doc/install) 1.27 or later, and then:
+
+```bash
+go install github.com/user-cube/seatrials-lab/cmd/seatrials@latest
+```
 
 ## Do a task
 
@@ -43,7 +52,23 @@ To work on the code, use [`bin/seatrials`](bin/seatrials) instead. It builds the
 
 After the first check, press `s` to read the solution.
 
+<img src="docs/images/check.png" width="720" alt="A solved task, with the points of each check">
+
 The first start creates the VMs and the cluster, so it takes about 5 minutes. After that, a task is ready in about 2 minutes. A bar shows the progress, and it learns the times of your computer.
+
+<img src="docs/images/start.png" width="520" alt="The progress of the first start">
+
+## Tasks
+
+<img src="docs/images/list.png" width="620" alt="The list of tasks by domain, with the ones already solved">
+
+| Task | Domain | Time |
+|---|---|---|
+| `kubeadm-install` | Cluster Architecture, Installation and Configuration | 30 min |
+| `cluster-upgrade` | Cluster Architecture, Installation and Configuration | 25 min |
+| `etcd-restore` | Cluster Architecture, Installation and Configuration | 15 min |
+| `api-server-down` | Troubleshooting | 15 min |
+| `node-not-ready` | Troubleshooting | 10 min |
 
 ## Commands
 
@@ -59,35 +84,17 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `up` | Start the lab with a working cluster (`--empty` for two clean VMs) |
 | `down` | Stop the VMs and keep the work |
 | `reset` | Replace the lab with a clean one |
+| `version` | Print the version |
 | `delete` | Delete every VM of this tool. Your best results stay |
 
 Everything is in `~/.seatrials`, including the VMs. Your other Lima VMs and your own kubeconfig are not touched. Set `SEATRIALS_HOME` to use another folder.
 
-## Add a task
+## Contribute
 
-A task is a folder in [`tasks/`](tasks), and it needs no Go code:
-
-| File | Content |
-|---|---|
-| `task.yaml` | The text, the domain, the time, the steps and the checks |
-| `solution.md` | The explanation |
-| `*.sh` | The scripts for the setup and the solution. They run as root in the VMs |
-
-Two rules:
-
-1. A check looks at the result, not at the commands. Any correct way to solve the task must pass.
-2. Every check fails after the setup, and passes after the solution. Test this on real VMs:
-
-   ```bash
-   go run ./cmd/seatrials verify <task>
-   ```
-
-## Test
-
-```bash
-go test ./...
-```
+New tasks need no Go code: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
 [MIT](LICENSE)
+
+This is an independent community project. It is not affiliated with The Linux Foundation or the CNCF, and nothing here comes from the real exam. Kubernetes and the names of the exams are trademarks of The Linux Foundation.

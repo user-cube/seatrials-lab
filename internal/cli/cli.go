@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/user-cube/seatrials-lab/internal/export"
 	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/lima"
 	"github.com/user-cube/seatrials-lab/internal/progress"
@@ -133,7 +135,7 @@ func root() *cobra.Command {
 	}
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
-		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd())
+		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
 	return cmd
 }
 
@@ -458,6 +460,41 @@ func verifyCmd() *cobra.Command {
 	}
 	yesFlag(cmd, &yes)
 	return cmd
+}
+
+// version is set by the release build.
+var version string
+
+func versionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "version", Args: cobra.NoArgs,
+		Short: "Print the version",
+		Run: func(cmd *cobra.Command, _ []string) {
+			v := version
+			if v == "" {
+				v = "dev"
+				// "go install module@v1.2.3" records the version.
+				if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+					v = strings.TrimPrefix(info.Main.Version, "v")
+				}
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), v)
+		},
+	}
+}
+
+func exportCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "export", Args: cobra.NoArgs, Hidden: true,
+		Short: "Print the tasks as JSON for the website",
+		RunE: func(*cobra.Command, []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			return export.Write(os.Stdout, l.Tasks)
+		},
+	}
 }
 
 func yesFlag(cmd *cobra.Command, yes *bool) {
