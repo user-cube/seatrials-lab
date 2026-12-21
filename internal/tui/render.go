@@ -4,12 +4,16 @@ package tui
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"charm.land/glamour/v2"
+	gansi "charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
@@ -49,12 +53,39 @@ func Markdown(text, style string, width int) string {
 		return text
 	}
 	theme := *config
-	if style != "notty" {
-		// The default is red, which here means an error.
-		color := "6"
-		theme.Code.Color, theme.Code.BackgroundColor = &color, nil
-		theme.Code.Prefix, theme.Code.Suffix = "", ""
+	if style == "notty" {
+		return prose(text, theme, width)
 	}
+	background := "236"
+	if style == "light" {
+		background = "254"
+	}
+	restyle(&theme, background)
+	var parts []string
+	last := 0
+	for _, m := range fence.FindAllStringSubmatchIndex(text, -1) {
+		parts = append(parts, prose(text[last:m[0]], theme, width), code(text[m[2]:m[3]], background, width))
+		last = m[1]
+	}
+	parts = append(parts, prose(text[last:], theme, width))
+	parts = slices.DeleteFunc(parts, func(s string) bool { return strings.TrimSpace(s) == "" })
+	return strings.Join(parts, "\n")
+}
+
+// restyle changes the default theme of glamour. The colors are the ones of the
+// terminal, and a code span has no spaces around it, so it is safe to copy.
+func restyle(theme *gansi.StyleConfig, background string) {
+	color, yes := "6", true
+	theme.Heading.Color, theme.Heading.Bold = &color, &yes
+	theme.H1.StylePrimitive = gansi.StylePrimitive{Prefix: " ", Suffix: " ", Color: &color, Bold: &yes, Inverse: &yes}
+	for _, h := range []*gansi.StyleBlock{&theme.H2, &theme.H3, &theme.H4} {
+		h.Prefix = ""
+	}
+	theme.Code.Color, theme.Code.BackgroundColor = &color, &background
+	theme.Code.Prefix, theme.Code.Suffix = "", ""
+}
+
+func prose(text string, theme gansi.StyleConfig, width int) string {
 	r, err := glamour.NewTermRenderer(
 		glamour.WithStyles(theme),
 		glamour.WithWordWrap(min(width, maxWidth)),
@@ -66,7 +97,55 @@ func Markdown(text, style string, width int) string {
 	if err != nil {
 		return text
 	}
-	return strings.Trim(out, "\n") + "\n"
+	// Blank lines can have spaces and styles in them.
+	lines := strings.Split(out, "\n")
+	blank := func(s string) bool { return strings.TrimSpace(ansi.Strip(s)) == "" }
+	for len(lines) > 0 && blank(lines[0]) {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && blank(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+var (
+	// fence finds the code blocks that are not inside a list.
+	fence = regexp.MustCompile("(?ms)^```\\w*\n(.*?)\n```$")
+	// syntax finds, in this order: strings, comments, placeholders, options
+	// and YAML keys.
+	syntax = regexp.MustCompile(`(?m)("[^"\n]*"|'[^'\n]*')|((?:^|[ \t])#.*$)|(<[a-z][\w-]*>)|((?:^|[ \t])--?[A-Za-z][\w-]*)|(^[ \t]*(?:- )?[\w.-]+:(?:[ \t]|$))`)
+	colors = []lipgloss.Style{green, faint, yellow, cyan, cyan}
+)
+
+// code renders a code block on its own background. It has no border and no
+// line numbers, so a selection with the mouse has only the code.
+func code(text, background string, width int) string {
+	on := lipgloss.NewStyle().Background(lipgloss.Color(background))
+	var b strings.Builder
+	// A style changes tabs and line breaks, so each line gets its own.
+	paint := func(s string, style lipgloss.Style) {
+		for i, line := range strings.Split(s, "\n") {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			if line != "" {
+				b.WriteString(style.Inherit(on).Render(line))
+			}
+		}
+	}
+	last := 0
+	for _, m := range syntax.FindAllStringSubmatchIndex(text, -1) {
+		paint(text[last:m[0]], on)
+		for i, color := range colors {
+			if m[2*i+2] >= 0 {
+				paint(text[m[0]:m[1]], color)
+			}
+		}
+		last = m[1]
+	}
+	paint(text[last:], on)
+	return on.Width(max(8, min(width, maxWidth)-4)).Padding(0, 1).MarginLeft(2).Render(b.String()) + "\n"
 }
 
 func box(width int) lipgloss.Style {

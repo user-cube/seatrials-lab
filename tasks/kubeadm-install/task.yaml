@@ -7,7 +7,7 @@ statement: |
   You have two Ubuntu nodes with nothing installed: `cka-cp` and `cka-w1`.
   Create a Kubernetes cluster on them with `kubeadm`.
 
-  **Requirements**
+  ## Requirements
 
   - Kubernetes version **1.37** on both nodes (any patch version)
   - `containerd` as the container runtime
@@ -16,14 +16,22 @@ statement: |
   - The Pod network uses the range **10.244.0.0/16**
   - A network plugin of your choice, so that both nodes are `Ready` and CoreDNS runs
 
-  **Nodes**
+  ## Nodes
 
-  | Node | Address | Open a shell |
-  |---|---|---|
-  | `cka-cp` | 10.110.0.11 | `seatrials ssh cka-cp` |
-  | `cka-w1` | 10.110.0.12 | `seatrials ssh cka-w1` |
+  | Node | Address |
+  |---|---|
+  | `cka-cp` | 10.110.0.11 |
+  | `cka-w1` | 10.110.0.12 |
 
-  You can use `sudo` without a password, and the Kubernetes documentation.
+  Open a shell on a node. You can use `sudo` without a password, and the Kubernetes documentation.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
 
 solution:
   - nodes: [cka-cp, cka-w1]

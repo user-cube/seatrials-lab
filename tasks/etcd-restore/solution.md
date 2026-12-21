@@ -39,8 +39,8 @@ sudo crictl ps
 Wait until `etcd` and `kube-apiserver` are not in the list. Then restore:
 
 ```bash
-sudo etcdutl snapshot restore /opt/backup/etcd.db --data-dir /var/lib/etcd-restored \
-  --bump-revision 1000000000 --mark-compacted
+sudo etcdutl snapshot restore /opt/backup/etcd.db \
+  --data-dir /var/lib/etcd-restored --bump-revision 1000000000 --mark-compacted
 ```
 
 A restore takes the cluster back in time. The last two options make every client, such as the kubelet, read the state again.

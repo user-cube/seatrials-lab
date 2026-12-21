@@ -6,7 +6,7 @@ lab: cluster
 statement: |
   The cluster runs Kubernetes 1.37. Upgrade it to **1.38** with `kubeadm`.
 
-  **Requirements**
+  ## Requirements
 
   - The control plane components run version **1.38** (any patch version)
   - `kubelet` runs version **1.38** on `cka-cp` and on `cka-w1`
@@ -14,14 +14,23 @@ statement: |
   - At the end, both nodes are `Ready` and accept new Pods
   - The Deployment `web` in the namespace `shop` has 2 Pods ready
 
-  **Good to know**
+  ## Good to know
 
   The nodes get their packages from the repository for 1.37, and each minor
   version has its own repository. The file is
   `/etc/apt/sources.list.d/kubernetes.list`.
 
-  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
-  use `sudo` without a password.
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
 
 setup:
   - nodes: [cka-cp]

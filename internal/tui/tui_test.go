@@ -200,3 +200,36 @@ func TestSolutionInsideTheView(t *testing.T) {
 	save()
 	expect("new attempt", send(tick(time.Now())), false)
 }
+
+func TestMarkdownForTheTerminal(t *testing.T) {
+	source := "# Title\n\nRun `ls`:\n\n## Part\n\n```bash\n# look\nkubectl get pods -n shop \\\n  --as=<user> 'a b'\n```\n\n```yaml\nkey: value\n```\n\n- one\n- two\n"
+	for _, style := range []string{"dark", "light"} {
+		out := Markdown(source, style, 60)
+		text := ansi.Strip(out)
+		for _, mark := range []string{"#  ", "## ", "```", "`"} {
+			if strings.Contains(text, mark) {
+				t.Errorf("%s: the mark %q is still there:\n%s", style, mark, text)
+			}
+		}
+		for _, want := range []string{" # look ", "kubectl get pods -n shop \\ ", "   --as=<user> 'a b' ", "key: value", "• two"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: %q is missing in:\n%s", style, want, text)
+			}
+		}
+		blank := 0
+		for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+			if n := lipgloss.Width(line); n > 60 {
+				t.Errorf("%s: a line has %d columns, the terminal has 60: %q", style, n, line)
+			}
+			if blank++; strings.TrimSpace(line) != "" {
+				blank = 0
+			}
+			if blank > 1 {
+				t.Errorf("%s: two blank lines together:\n%s", style, text)
+			}
+		}
+	}
+	if out := Markdown(source, "notty", 60); strings.Contains(out, "\x1b") {
+		t.Errorf("the output for a file has colors: %q", out)
+	}
+}
