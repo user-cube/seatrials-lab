@@ -1,0 +1,45 @@
+# One lab node. The node name and address are set with "param".
+# The fixed address stays the same when the VM is cloned, so the cluster keeps working.
+minimumLimaVersion: 2.0.0
+base: [template:_images/ubuntu-24.04]
+cpus: 2
+memory: 2GiB
+disk: 20GiB
+mounts: []
+containerd: {system: false, user: false}
+networks:
+- lima: user-v2
+portForwards:
+# The API server is the only guest port that the host can reach.
+- guestPort: 6443
+  hostIP: 127.0.0.1
+  hostPort: 16443
+- guestIP: 0.0.0.0
+  proto: any
+  guestPortRange: [1, 65535]
+  ignore: true
+- guestIP: 127.0.0.1
+  proto: any
+  guestPortRange: [1, 65535]
+  ignore: true
+param: {node: cka-cp, ip: 10.110.0.11}
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux
+    [ -f /etc/seatrials-node ] && exit 0
+    echo 'preserve_hostname: true' > /etc/cloud/cloud.cfg.d/99-seatrials.cfg
+    hostnamectl set-hostname "{{.Param.node}}"
+    dev=$(ip -o route show default | awk '{print $5; exit}')
+    cat > /etc/netplan/90-seatrials.yaml <<EOF
+    network:
+      version: 2
+      ethernets:
+        $dev:
+          addresses: ["{{.Param.ip}}/24"]
+    EOF
+    chmod 600 /etc/netplan/90-seatrials.yaml
+    netplan apply
+    printf '10.110.0.11 cka-cp\n10.110.0.12 cka-w1\n' >> /etc/hosts
+    touch /etc/seatrials-node

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Builds the tool if the code changed, and then runs it.
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd)
+go build -C "$root" -o .build/seatrials ./cmd/seatrials
+exec "$root/.build/seatrials" "$@"

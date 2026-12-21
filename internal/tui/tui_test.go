@@ -1,0 +1,202 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/user-cube/seatrials-lab/internal/state"
+	"github.com/user-cube/seatrials-lab/internal/task"
+)
+
+func TestViewFollowsTheStateFile(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Title: "Demo task", Domain: "Storage", Minutes: 10, Statement: "Do the thing.",
+		Checks: []task.Check{{Name: "It works", Points: 5}}}
+	m := model{store: store, style: "notty", now: time.Now(),
+		find: func(string) (*task.Task, error) { return x, nil }}
+	m.load()
+	screen := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+
+	if s := screen(tea.WindowSizeMsg{Width: 60, Height: 24}); !strings.Contains(s, "No task in progress") {
+		t.Errorf("no task:\n%s", s)
+	}
+
+	start := time.Now()
+	attempt := &state.Attempt{ID: "demo", StartedAt: start}
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	s := screen(tick(start.Add(65 * time.Second)))
+	for _, want := range []string{"Demo task", "Do the thing.", "01:05 of 10:00", "10%", "none run yet", "IN PROGRESS"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%q is missing in:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "It works") {
+		t.Error("the checks show before the first check")
+	}
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Expected: "yes", Found: "no"}}, start.Add(2*time.Minute))
+	save()
+	s = screen(tick(start.Add(3 * time.Minute)))
+	for _, want := range []string{"0 of 5 points", "✗ It works", "expected yes", "found    no", "NOT YET", "0 of 1 checks passed"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%q is missing in:\n%s", want, s)
+		}
+	}
+	for _, line := range strings.Split(s, "\n") {
+		if lipgloss.Width(line) > 60 {
+			t.Errorf("the line is wider than the terminal: %q", line)
+		}
+	}
+	if n := lipgloss.Height(s); n != 24 {
+		t.Errorf("the view has %d lines, the terminal has 24", n)
+	}
+}
+
+func TestBarIsFullOnlyAtTheEnd(t *testing.T) {
+	for fraction, want := range map[float64]string{
+		0: "░░░░", 0.01: "█░░░", 0.5: "██░░", 0.99: "███░", 1: "████", 3: "████",
+	} {
+		if got := ansi.Strip(Bar(fraction, 4, green)); got != want {
+			t.Errorf("%v: got %s, want %s", fraction, got, want)
+		}
+	}
+}
+
+func TestListShowsTheBestResults(t *testing.T) {
+	all := []*task.Task{
+		{ID: "a", Title: "A", Domain: "Storage", Minutes: 5},
+		{ID: "b", Title: "B", Domain: "Storage", Minutes: 5},
+		{ID: "c", Title: "C", Domain: "Storage", Minutes: 5},
+	}
+	out := ansi.Strip(List(all, map[string]state.Best{
+		"a": {Points: 8, Total: 8, Seconds: 300}, "b": {Points: 2, Total: 8},
+	}))
+	for _, want := range []string{" 33%  1 of 3 tasks solved", "solved in 05:00", "best 25%", "not done"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in:\n%s", want, out)
+		}
+	}
+}
+
+func TestCheckInsideTheView(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Title: "Demo task", Domain: "Storage", Minutes: 10, Statement: "Do it.",
+		Checks: []task.Check{{Name: "It works", Points: 5}, {Name: "It lasts", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	if err := store.Save(&state.State{Task: attempt}); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	m := model{store: store, style: "notty", now: time.Now(), check: func() { runs++ },
+		find: func(string) (*task.Task, error) { return x, nil }}
+	m.load()
+	screen := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	expect := func(s string, wants ...string) {
+		t.Helper()
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%q is missing in:\n%s", want, s)
+			}
+		}
+	}
+	press := tea.KeyPressMsg{Code: 'c', Text: "c"}
+
+	screen(tea.WindowSizeMsg{Width: 80, Height: 30})
+	expect(screen(press), "CHECKING", "0 of 2 checks")
+	screen(press)
+	if runs != 1 {
+		t.Errorf("the check ran %d times, want 1", runs)
+	}
+	expect(screen(countMsg{1, 2}), "50%", "1 of 2 checks")
+
+	expect(screen(doneMsg{errors.New("the lab is busy")}), "The check did not run", "the lab is busy", "IN PROGRESS")
+
+	screen(press)
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Passed: true}, {Name: "It lasts", Points: 5, Passed: true}}, time.Now())
+	if err := store.Save(&state.State{Task: attempt}); err != nil {
+		t.Fatal(err)
+	}
+	s := screen(doneMsg{})
+	expect(s, "SOLVED", "100%", "Task solved")
+	if strings.Contains(s, "did not run") {
+		t.Error("the old error is still there")
+	}
+}
+
+func TestSolutionInsideTheView(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Title: "Demo task", Domain: "Storage", Minutes: 10, Statement: "Do it.",
+		Explanation: "Turn it on.", Checks: []task.Check{{Name: "It works", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {},
+		find: func(string) (*task.Task, error) { return x, nil }}
+	m.load()
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	expect := func(step, s string, solution bool) {
+		t.Helper()
+		if got := strings.Contains(s, "Turn it on."); got != solution {
+			t.Errorf("%s: solution on the screen is %v, want %v:\n%s", step, got, solution, s)
+		}
+	}
+
+	send(tea.WindowSizeMsg{Width: 80, Height: 30})
+	s := press('s')
+	expect("before a check", s, false)
+	if strings.Contains(s, "solution") {
+		t.Error("the key shows before a check")
+	}
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
+	save()
+	send(doneMsg{})
+	s = press('s')
+	expect("unsolved, asking", s, false)
+	if !strings.Contains(s, "Show the solution?") {
+		t.Errorf("no question:\n%s", s)
+	}
+	expect("answer no", press('n'), false)
+	expect("y without a question", press('y'), false)
+	press('s')
+	expect("answer yes", press('y'), true)
+	expect("back to the task", press('s'), false)
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Passed: true}}, time.Now())
+	save()
+	send(doneMsg{})
+	expect("solved", press('s'), true)
+
+	// A new attempt at the same task starts without the solution.
+	attempt = &state.Attempt{ID: "demo", StartedAt: time.Now().Add(time.Hour)}
+	save()
+	expect("new attempt", send(tick(time.Now())), false)
+}

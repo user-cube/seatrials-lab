@@ -1,0 +1,63 @@
+title: Repair a node that is NotReady
+domain: Troubleshooting
+minutes: 10
+lab: cluster
+
+statement: |
+  The node `cka-w1` is `NotReady`, and the Deployment `web` in the namespace
+  `shop` has no Pods ready: `kubectl get deployment web -n shop` shows `0/2`.
+
+  Find the cause and repair the node.
+
+  **Requirements**
+
+  - `cka-w1` is `Ready`
+  - The repair still works after `cka-w1` restarts
+  - The Deployment `web` has 2 Pods ready
+  - Do not remove the node from the cluster, and do not change the Deployment
+
+  **Nodes**
+
+  Open a shell with `seatrials ssh cka-cp` or `seatrials ssh cka-w1`. You can
+  use `sudo` without a password.
+
+  To use `kubectl` from your computer, run `eval "$(seatrials env)"` first.
+
+setup:
+  - nodes: [cka-cp]
+    script: workload.sh
+  - nodes: [cka-w1]
+    script: break.sh
+  - nodes: [cka-cp]
+    script: wait.sh
+
+solution:
+  - nodes: [cka-w1]
+    script: fix.sh
+
+checks:
+  - name: The node cka-w1 is Ready
+    points: 4
+    node: cka-cp
+    expected: Ready=True
+    run: |
+      s=$(kubectl get node cka-w1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      echo "Ready=$s"
+      [ "$s" = True ]
+  - name: The repair works after a restart
+    points: 2
+    node: cka-w1
+    expected: the kubelet service is active, and enabled at boot
+    run: |
+      active=$(systemctl is-active kubelet)
+      enabled=$(systemctl is-enabled kubelet)
+      echo "the kubelet service is $active, and $enabled at boot"
+      [ "$active" = active ] && [ "$enabled" = enabled ]
+  - name: The Deployment web has 2 Pods ready
+    points: 2
+    node: cka-cp
+    expected: 2 of 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 2 Pods ready"
+      [ "$ready" = 2 ]

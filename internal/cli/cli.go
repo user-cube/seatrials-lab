@@ -1,0 +1,518 @@
+// Package cli holds the commands of the seatrials tool.
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
+	"github.com/user-cube/seatrials-lab/internal/lab"
+	"github.com/user-cube/seatrials-lab/internal/lima"
+	"github.com/user-cube/seatrials-lab/internal/progress"
+	"github.com/user-cube/seatrials-lab/internal/state"
+	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/internal/tui"
+	"github.com/user-cube/seatrials-lab/tasks"
+)
+
+// errFailed ends the command with exit code 1 and no message.
+var errFailed = errors.New("failed")
+
+// Main runs the tool and returns its exit code.
+func Main() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err := root().ExecuteContext(ctx)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errFailed):
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
+		fmt.Fprintln(os.Stderr, "Stopped.")
+	case errors.As(err, &exit) && strings.HasPrefix(err.Error(), "exit status"):
+		return exit.ExitCode()
+	default:
+		fmt.Fprintln(os.Stderr, "Error:", err)
+	}
+	return 1
+}
+
+func newLab() (*lab.Lab, error) {
+	dir := os.Getenv("SEATRIALS_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		dir = filepath.Join(home, ".seatrials")
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	all, err := task.Load(tasks.FS, lab.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	return &lab.Lab{
+		Lima:  lima.Client{Home: filepath.Join(dir, "lima")},
+		Store: state.Store{Dir: dir},
+		Tasks: all,
+		// Commands with long work replace this with a live view.
+		Progress: &tui.Plain{Out: os.Stderr},
+	}, nil
+}
+
+// withLab runs f while no other command can change the lab.
+func withLab(f func(ctx context.Context, l *lab.Lab, args []string) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		l, err := newLab()
+		if err != nil {
+			return err
+		}
+		if err := l.Lima.Installed(cmd.Context()); err != nil {
+			return err
+		}
+		unlock, err := l.Store.Lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		return f(cmd.Context(), l, args)
+	}
+}
+
+// live runs long work with a progress view, or with plain lines if the output
+// is not a terminal.
+func live(ctx context.Context, l *lab.Lab, title string, brief bool, work func(context.Context) error) error {
+	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stderr.Fd()) {
+		return work(ctx)
+	}
+	return tui.Live(ctx, title, brief, func(ctx context.Context, r progress.Reporter) error {
+		l.Progress = r
+		return work(ctx)
+	})
+}
+
+// showView opens the view of the current task. A check from the view takes the
+// lock only while it runs, like the check command.
+func showView(ctx context.Context, l *lab.Lab) error {
+	return tui.View(ctx, l.Store, l.Task, func(ctx context.Context, r progress.Reporter) error {
+		unlock, err := l.Store.Lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		l.Progress = r
+		if _, _, err := l.Check(ctx, true); err != nil {
+			return err
+		}
+		return l.SyncKubeconfig(ctx)
+	})
+}
+
+func root() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "seatrials",
+		Short:         "Hands-on CKA practice on local virtual machines",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	cmd.CompletionOptions.HiddenDefaultCmd = true
+	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
+		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd())
+	return cmd
+}
+
+func listCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "list", Short: "List the tasks", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			st, err := l.Store.Load()
+			if err != nil {
+				return err
+			}
+			printStyled(tui.List(l.Tasks, st.Best))
+			return nil
+		},
+	}
+}
+
+func startCmd() *cobra.Command {
+	var plain, yes bool
+	cmd := &cobra.Command{
+		Use: "start <task>", Short: "Prepare a task on a clean lab and show it", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var l *lab.Lab
+			var t *task.Task
+			// The lock ends before the view opens, so "check" can run next to it.
+			err := withLab(func(ctx context.Context, lb *lab.Lab, args []string) error {
+				l = lb
+				var err error
+				if t, err = l.Task(args[0]); err != nil {
+					return err
+				}
+				if err := confirmReplace(l, yes); err != nil {
+					return err
+				}
+				return live(ctx, l, "Starting "+t.ID, false, func(ctx context.Context) error {
+					return l.Start(ctx, t)
+				})
+			})(cmd, args)
+			if err != nil {
+				return err
+			}
+			if !plain && interactive() {
+				return showView(cmd.Context(), l)
+			}
+			fmt.Println()
+			printStyled(tui.Statement(t, style(), width()))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&plain, "no-tui", false, "print the task and exit")
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func viewCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "view", Short: "Show the current task again", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			if interactive() {
+				return showView(cmd.Context(), l)
+			}
+			st, err := l.Store.Load()
+			if err != nil {
+				return err
+			}
+			if st.Task == nil {
+				return errors.New("no task in progress: run \"seatrials start <task>\"")
+			}
+			t, err := l.Task(st.Task.ID)
+			if err != nil {
+				return err
+			}
+			printStyled(tui.Statement(t, style(), width()))
+			return nil
+		},
+	}
+}
+
+func checkCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "check", Short: "Check the current task and show the score", Args: cobra.NoArgs,
+		Long: "Check the current task and show the score.\nThe exit code is 0 only when every check passes.",
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+			var t *task.Task
+			var attempt *state.Attempt
+			err := live(ctx, l, "Checking", true, func(ctx context.Context) error {
+				var err error
+				if t, attempt, err = l.Check(ctx, true); err != nil {
+					return err
+				}
+				return l.SyncKubeconfig(ctx)
+			})
+			if err != nil {
+				return err
+			}
+			printStyled(tui.Report(t, attempt, width(), time.Now()))
+			if got, total := state.Score(attempt.Results); got < total {
+				return errFailed
+			}
+			return nil
+		}),
+	}
+}
+
+func solutionCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "solution [task]", Short: "Explain how to solve a task", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			st, err := l.Store.Load()
+			if err != nil {
+				return err
+			}
+			id := ""
+			switch {
+			case len(args) == 1:
+				id = args[0]
+			case st.Task != nil:
+				id = st.Task.ID
+			default:
+				return errors.New("no task in progress: run \"seatrials solution <task>\"")
+			}
+			t, err := l.Task(id)
+			if err != nil {
+				return err
+			}
+			if st.Task != nil && st.Task.ID == id && st.Task.FinishedAt == nil && !yes {
+				if err := confirm("You have not finished this task. Show the solution?"); err != nil {
+					return err
+				}
+			}
+			printStyled(tui.Markdown(t.Explanation, style(), width()))
+			return nil
+		},
+	}
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func sshCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use: "ssh <node> [command...]", Short: "Open a shell in a node: " + strings.Join(lab.Nodes, ", "),
+		Args: cobra.MinimumNArgs(1), ValidArgs: lab.Nodes, DisableFlagsInUseLine: true,
+		RunE: func(_ *cobra.Command, args []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			for _, n := range lab.Nodes {
+				if n == args[0] {
+					return l.Lima.Shell(n, args[1:])
+				}
+			}
+			return fmt.Errorf("there is no node %q: use %s", args[0], strings.Join(lab.Nodes, " or "))
+		},
+	}
+	// Flags after the node belong to the command that runs there.
+	cmd.Flags().SetInterspersed(false)
+	return cmd
+}
+
+func envCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "env", Short: "Print the setting that points kubectl to the lab", Args: cobra.NoArgs,
+		Long: "Print the setting that points kubectl to the lab. Use it in a shell like this:\n\n  eval \"$(seatrials env)\"",
+		RunE: func(*cobra.Command, []string) error {
+			l, err := newLab()
+			if err != nil {
+				return err
+			}
+			fmt.Printf("export KUBECONFIG='%s'\n", strings.ReplaceAll(l.Kubeconfig(), "'", `'\''`))
+			return nil
+		},
+	}
+}
+
+func upCmd() *cobra.Command {
+	var empty, yes bool
+	cmd := &cobra.Command{
+		Use: "up", Short: "Start the lab with a working cluster", Args: cobra.NoArgs,
+		Long: "Start the lab. If it is stopped in the middle of a task, the task continues.",
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+			st, err := l.Store.Load()
+			if err != nil {
+				return err
+			}
+			kind := task.LabCluster
+			if empty {
+				kind = task.LabEmpty
+			} else if st.Task != nil {
+				kind = st.Lab
+			}
+			if st.Lab != kind {
+				if err := confirmReplace(l, yes); err != nil {
+					return err
+				}
+			}
+			err = live(ctx, l, "Starting the lab", false, func(ctx context.Context) error {
+				return l.Up(ctx, kind)
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "The lab is running: %s\n", strings.Join(lab.Nodes, ", "))
+			return nil
+		}),
+	}
+	cmd.Flags().BoolVar(&empty, "empty", false, "two clean VMs, without Kubernetes")
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func resetCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "reset", Short: "Replace the lab with a clean one and leave the current task", Args: cobra.NoArgs,
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+			if err := confirmReplace(l, yes); err != nil {
+				return err
+			}
+			st, err := l.Store.Load()
+			if err != nil {
+				return err
+			}
+			kind := st.Lab
+			if kind == "" {
+				kind = task.LabCluster
+			}
+			return live(ctx, l, "Cleaning the lab", false, func(ctx context.Context) error {
+				return l.Fresh(ctx, kind)
+			})
+		}),
+	}
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func downCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "down", Short: "Stop the VMs and keep the work", Args: cobra.NoArgs,
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+			return live(ctx, l, "Stopping the lab", false, l.Down)
+		}),
+	}
+}
+
+func deleteCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "delete", Short: "Delete every VM of this tool", Args: cobra.NoArgs,
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+			if !yes {
+				if err := confirm("Delete the lab VMs and the saved cluster? The next start takes a few minutes."); err != nil {
+					return err
+				}
+			}
+			return live(ctx, l, "Deleting the lab", false, l.Delete)
+		}),
+	}
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func verifyCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "verify <task>", Args: cobra.ExactArgs(1), Hidden: true,
+		Short: "Test a task: its checks must fail after the setup and pass after the solution",
+		RunE: withLab(func(ctx context.Context, l *lab.Lab, args []string) error {
+			t, err := l.Task(args[0])
+			if err != nil {
+				return err
+			}
+			if err := confirmReplace(l, yes); err != nil {
+				return err
+			}
+			if err := l.Start(ctx, t); err != nil {
+				return err
+			}
+			_, attempt, err := l.Check(ctx, false)
+			if err != nil {
+				return err
+			}
+			printStyled("Before the solution\n", tui.Results(attempt, width()))
+			for _, r := range attempt.Results {
+				if r.Passed {
+					return fmt.Errorf("the check %q passes before the solution", r.Name)
+				}
+			}
+			fmt.Fprintln(os.Stderr, "Running the solution")
+			if err := l.Solve(ctx, t); err != nil {
+				return err
+			}
+			// The cluster needs some time to reach the expected state.
+			for deadline := time.Now().Add(3 * time.Minute); ; {
+				if _, attempt, err = l.Check(ctx, false); err != nil {
+					return err
+				}
+				got, total := state.Score(attempt.Results)
+				if got == total || time.Now().After(deadline) {
+					printStyled("After the solution\n", tui.Results(attempt, width()))
+					if got < total {
+						return errors.New("the solution does not pass every check")
+					}
+					return l.SyncKubeconfig(ctx)
+				}
+				time.Sleep(3 * time.Second)
+			}
+		}),
+	}
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+func yesFlag(cmd *cobra.Command, yes *bool) {
+	cmd.Flags().BoolVarP(yes, "yes", "y", false, "do not ask for confirmation")
+}
+
+// confirmReplace asks before the work of an unfinished task is lost.
+func confirmReplace(l *lab.Lab, yes bool) error {
+	st, err := l.Store.Load()
+	if err != nil || yes || st.Task == nil || st.Task.FinishedAt != nil {
+		return err
+	}
+	return confirm(fmt.Sprintf("This deletes your work on %q. Continue?", st.Task.ID))
+}
+
+func confirm(question string) error {
+	if !term.IsTerminal(os.Stdin.Fd()) {
+		return fmt.Errorf("%s Use --yes to confirm", question)
+	}
+	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return nil
+	}
+	return errFailed
+}
+
+// printStyled drops the colors when the output is not a terminal, and the
+// spaces that the renderer leaves at the end of each line.
+func printStyled(parts ...string) {
+	lines := strings.Split(strings.Join(parts, ""), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	_, _ = lipgloss.Print(strings.Join(lines, "\n"))
+}
+
+func interactive() bool {
+	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
+}
+
+func style() string {
+	switch {
+	case !interactive():
+		return "notty"
+	case lipgloss.HasDarkBackground(os.Stdin, os.Stdout):
+		return "dark"
+	}
+	return "light"
+}
+
+func width() int {
+	if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+		return w
+	}
+	return 80
+}

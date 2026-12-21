@@ -1,0 +1,86 @@
+# Install a cluster with kubeadm
+
+## 1. Prepare both nodes
+
+Run this step on `cka-cp` **and** on `cka-w1`, as root (`sudo -i`).
+
+Load the kernel modules and let the node forward traffic:
+
+```bash
+printf 'overlay\nbr_netfilter\n' > /etc/modules-load.d/k8s.conf
+modprobe overlay
+modprobe br_netfilter
+
+cat > /etc/sysctl.d/k8s.conf <<EOF
+net.ipv4.ip_forward = 1
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+EOF
+sysctl --system
+```
+
+Install containerd and set the systemd cgroup driver, which is the default of the kubelet:
+
+```bash
+apt-get update
+apt-get install -y apt-transport-https ca-certificates curl gpg containerd
+mkdir -p /etc/containerd
+containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' > /etc/containerd/config.toml
+systemctl restart containerd
+```
+
+Add the Kubernetes package repository. Each minor version has its own, so use the one for v1.37. Copy the commands from [Installing kubeadm](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/), and check the version in both addresses. Then install the packages:
+
+```bash
+apt-get update
+apt-get install -y kubelet kubeadm kubectl
+apt-mark hold kubelet kubeadm kubectl
+```
+
+## 2. Create the control plane
+
+On `cka-cp`:
+
+```bash
+sudo kubeadm init --apiserver-advertise-address=10.110.0.11 --pod-network-cidr=10.244.0.0/16
+```
+
+Then set up `kubectl` for your user, as the output of `kubeadm init` says:
+
+```bash
+mkdir -p $HOME/.kube
+sudo cp /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+```
+
+## 3. Install a network plugin
+
+The nodes stay `NotReady` until there is one. This example uses Calico:
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+```
+
+## 4. Join the worker
+
+On `cka-cp`, print the join command:
+
+```bash
+kubeadm token create --print-join-command
+```
+
+Run the command that it prints on `cka-w1`, with `sudo`.
+
+## 5. Confirm
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -A
+```
+
+Both nodes must be `Ready`, and every Pod must be `Running`. This takes about one minute.
+
+## Read more
+
+- [Creating a cluster with kubeadm](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/)
+- [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/)

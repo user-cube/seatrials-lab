@@ -1,0 +1,212 @@
+// Package tui shows a task in the terminal, as plain output or as a live view.
+package tui
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
+
+	"github.com/user-cube/seatrials-lab/internal/state"
+	"github.com/user-cube/seatrials-lab/internal/task"
+)
+
+const maxWidth = 100
+
+// The 16 terminal colors follow the theme of the user.
+var (
+	bold   = lipgloss.NewStyle().Bold(true)
+	faint  = lipgloss.NewStyle().Faint(true)
+	green  = lipgloss.NewStyle().Foreground(lipgloss.Green)
+	red    = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	yellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+	cyan   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+)
+
+// Bar draws a bar that is full when the fraction is 1. It looks full or empty
+// only when it is.
+func Bar(fraction float64, width int, color lipgloss.Style) string {
+	fraction = min(1, max(0, fraction))
+	full := int(math.Round(fraction * float64(width)))
+	if fraction > 0 {
+		full = max(1, full)
+	}
+	if fraction < 1 {
+		full = min(width-1, full)
+	}
+	return color.Render(strings.Repeat("█", full)) + faint.Render(strings.Repeat("░", width-full))
+}
+
+// Markdown renders text for the terminal. The style is "dark", "light" or
+// "notty".
+func Markdown(text, style string, width int) string {
+	config, ok := styles.DefaultStyles[style]
+	if !ok {
+		return text
+	}
+	theme := *config
+	if style != "notty" {
+		// The default is red, which here means an error.
+		color := "6"
+		theme.Code.Color, theme.Code.BackgroundColor = &color, nil
+		theme.Code.Prefix, theme.Code.Suffix = "", ""
+	}
+	r, err := glamour.NewTermRenderer(
+		glamour.WithStyles(theme),
+		glamour.WithWordWrap(min(width, maxWidth)),
+	)
+	if err != nil {
+		return text
+	}
+	out, err := r.Render(text)
+	if err != nil {
+		return text
+	}
+	return strings.Trim(out, "\n") + "\n"
+}
+
+func box(width int) lipgloss.Style {
+	return lipgloss.NewStyle().Width(min(width, maxWidth)).Padding(0, 2)
+}
+
+// Statement renders the title and the text of a task.
+func Statement(t *task.Task, style string, width int) string {
+	return box(width).Render(bold.Render(t.Title)+"\n"+
+		cyan.Render(t.Domain)+faint.Render(fmt.Sprintf(" · %d points · %d minutes", t.Points(), t.Minutes))) +
+		"\n\n" + Markdown(t.Statement, style, width)
+}
+
+func scoreColor(got, total int) lipgloss.Style {
+	switch {
+	case got == total:
+		return green
+	case got == 0:
+		return red
+	}
+	return yellow
+}
+
+// ScoreBar renders the score as a bar, a percentage and points.
+func ScoreBar(results []state.Result, width int) string {
+	got, total := state.Score(results)
+	fraction := 0.0
+	if total > 0 {
+		fraction = float64(got) / float64(total)
+	}
+	color := scoreColor(got, total)
+	return Bar(fraction, width, color) + color.Bold(true).Render(fmt.Sprintf(" %3d%%", int(fraction*100))) +
+		fmt.Sprintf("  %d of %d points", got, total)
+}
+
+// TimeBar renders the time spent next to the time suggested for the task.
+func TimeBar(a *state.Attempt, minutes, width int, now time.Time) string {
+	spent := a.Elapsed(now)
+	limit := time.Duration(minutes) * time.Minute
+	fraction := float64(spent) / float64(limit)
+	color, note := cyan, ""
+	switch {
+	case spent > limit:
+		color, note = red, "  "+duration(spent-limit)+" over"
+	case a.FinishedAt != nil:
+		color = green
+	case fraction >= 0.75:
+		color, note = yellow, "  "+duration(limit-spent)+" left"
+	}
+	return Bar(fraction, width, color) + color.Bold(true).Render(fmt.Sprintf(" %3d%%", int(fraction*100))) +
+		fmt.Sprintf("  %s of %s", duration(spent), duration(limit)) + color.Render(note)
+}
+
+// Results renders each check, and what to do next.
+func Results(a *state.Attempt, width int) string {
+	var b strings.Builder
+	passed := 0
+	for _, r := range a.Results {
+		if r.Passed {
+			passed++
+			fmt.Fprintf(&b, "%s %s  %s\n", green.Render("✓"), r.Name, faint.Render(fmt.Sprintf("%d/%d", r.Points, r.Points)))
+			continue
+		}
+		fmt.Fprintf(&b, "%s %s  %s\n", red.Render("✗"), bold.Render(r.Name), faint.Render(fmt.Sprintf("0/%d", r.Points)))
+		fmt.Fprintf(&b, "  %s %s\n", faint.Render("expected"), green.Render(r.Expected))
+		if r.Found != "" {
+			fmt.Fprintf(&b, "  %s    %s\n", faint.Render("found"), red.Render(r.Found))
+		}
+	}
+	if passed == len(a.Results) {
+		took := ""
+		if a.FinishedAt != nil {
+			took = " in " + duration(a.Elapsed(*a.FinishedAt))
+		}
+		fmt.Fprintf(&b, "\n%s\n%s", green.Bold(true).Render("Task solved"+took),
+			faint.Render("Compare your work with the solution: seatrials solution"))
+	} else {
+		fmt.Fprintf(&b, "\n%s", yellow.Render(fmt.Sprintf("%d of %d checks passed. ", passed, len(a.Results)))+
+			faint.Render("Some changes need up to 1 minute to show."))
+	}
+	return box(width).Render(b.String()) + "\n"
+}
+
+// Report renders the full result of a check.
+func Report(t *task.Task, a *state.Attempt, width int, now time.Time) string {
+	bar := min(32, max(10, width-46))
+	return "\n  " + bold.Render(t.Title) + "\n\n" +
+		"  Score  " + ScoreBar(a.Results, bar) + "\n" +
+		"  Time   " + TimeBar(a, t.Minutes, bar, now) + "\n\n" +
+		Results(a, width)
+}
+
+// List renders every task with its best result, and the total progress.
+func List(all []*task.Task, best map[string]state.Best) string {
+	var b strings.Builder
+	solved, names := 0, 0
+	for _, t := range all {
+		names = max(names, len(t.ID))
+		if best[t.ID].Solved() {
+			solved++
+		}
+	}
+	fraction := 0.0
+	if len(all) > 0 {
+		fraction = float64(solved) / float64(len(all))
+	}
+	fmt.Fprintf(&b, "\n  %s %s  %d of %d tasks solved\n", Bar(fraction, 32, green),
+		green.Bold(true).Render(fmt.Sprintf("%3d%%", int(fraction*100))), solved, len(all))
+	domain := ""
+	for _, t := range all {
+		if t.Domain != domain {
+			domain = t.Domain
+			fmt.Fprintf(&b, "\n  %s %s\n", cyan.Bold(true).Render(domain),
+				faint.Render(fmt.Sprintf("%d%% of the exam", task.Domains[domain])))
+		}
+		mark, note := faint.Render("○"), faint.Render("not done")
+		if r, ok := best[t.ID]; ok {
+			color := scoreColor(r.Points, r.Total)
+			mark, note = color.Render("◐"), color.Render(fmt.Sprintf("best %d%%", 100*r.Points/max(1, r.Total)))
+			if r.Solved() {
+				mark = green.Render("✓")
+				note = green.Render("solved in " + duration(time.Duration(r.Seconds*float64(time.Second))))
+			}
+		}
+		fmt.Fprintf(&b, "  %s %s  %s\n    %s\n", mark, bold.Render(fmt.Sprintf("%-*s", names, t.ID)), note,
+			t.Title+faint.Render(fmt.Sprintf(" · %d minutes", t.Minutes)))
+	}
+	return b.String()
+}
+
+// duration is a clock time, such as 04:30.
+func duration(d time.Duration) string {
+	total := int(d.Seconds())
+	if total >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", total/3600, total/60%60, total%60)
+	}
+	return fmt.Sprintf("%02d:%02d", total/60, total%60)
+}
+
+// short is a time in words, such as 1m30s.
+func short(d time.Duration) string {
+	return max(0, d).Round(time.Second).String()
+}
