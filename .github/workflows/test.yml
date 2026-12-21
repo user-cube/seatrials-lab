@@ -84,3 +84,60 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+
+  # Sends the tasks of the new release to the website: when content/cka/lab.json in user-cube/seatrials differs or is
+  # missing, it opens a pull request there, or updates the one still open. The branch lab-tasks belongs to this job.
+  site:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The same app as for the binaries. It must be installed in user-cube/seatrials too.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          app-id: ${{ secrets.DEVOPS_BUDDY_APP_ID }}
+          private-key: ${{ secrets.DEVOPS_BUDDY_PRIVATE_KEY }}
+          repositories: seatrials
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: user-cube/seatrials
+          token: ${{ steps.app.outputs.token }}
+          path: site
+      - name: Commit as the app
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        working-directory: site
+        run: |
+          git config user.name "${SLUG}[bot]"
+          git config user.email "$(gh api "/users/$SLUG%5Bbot%5D" --jq .id)+${SLUG}[bot]@users.noreply.github.com"
+      - id: sync
+        run: bash .github/site/sync.sh site "$TAG"
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+      - name: Open or update the pull request
+        if: steps.sync.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          # The branch is made again from main at each release, so it replaces what was there.
+          git push --force origin lab-tasks
+          title="feat(cka): update the tasks to seatrials-lab $TAG"
+          body="The tasks of [seatrials-lab $TAG](https://github.com/user-cube/seatrials-lab/releases/tag/$TAG), exported with \`seatrials export\` to \`content/cka/lab.json\`."
+          if [ -n "$(gh pr list --head lab-tasks --state open --json number --jq '.[].number')" ]; then
+            gh pr edit lab-tasks --title "$title" --body "$body"
+          else
+            gh pr create --base main --head lab-tasks --title "$title" --body "$body"
+          fi

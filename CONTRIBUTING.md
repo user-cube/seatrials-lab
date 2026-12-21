@@ -43,10 +43,12 @@ Two rules:
 
 ## Update the website
 
-The [Sea Trials](https://seatrials.ruicoelho.dev) website shows the same tasks. After a change, export them to its repository:
+The [Sea Trials](https://seatrials.ruicoelho.dev) website shows the same tasks, from `content/cka/lab.json` in its repository. After each release, the `site` job in `.github/workflows/test.yml` exports the tasks there. When the file differs or is missing, it opens a pull request in [user-cube/seatrials](https://github.com/user-cube/seatrials), or updates the one still open, on the branch `lab-tasks`.
+
+To see the website with tasks that are not released yet, export them to a local copy of it:
 
 ```bash
-go run ./cmd/seatrials export > ../seatrials/public/exams/cka/lab.json
+go run ./cmd/seatrials export > ../seatrials/content/cka/lab.json
 ```
 
 ## Titles and releases
