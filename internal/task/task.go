@@ -26,6 +26,8 @@ type Exam struct {
 	Title string `yaml:"title"`
 	// Domains of the curriculum and their weight in the exam.
 	Domains map[string]int `yaml:"domains"`
+	// place of each domain in exam.yaml, for the order of the tasks.
+	place map[string]int
 }
 
 // Task is one exercise.
@@ -79,7 +81,7 @@ func (t *Task) Points() int {
 }
 
 // Load reads and validates the tasks of every exam, sorted by exam, by domain
-// and then by id.
+// in the order of exam.yaml, and then by id.
 func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 	files, err := fs.Glob(fsys, "*/*/task.yaml")
 	if err != nil {
@@ -110,7 +112,7 @@ func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 			return all[i].Exam.ID < all[j].Exam.ID
 		}
 		if all[i].Domain != all[j].Domain {
-			return all[i].Domain < all[j].Domain
+			return all[i].Exam.place[all[i].Domain] < all[j].Exam.place[all[j].Domain]
 		}
 		return all[i].ID < all[j].ID
 	})
@@ -167,6 +169,21 @@ func loadExam(fsys fs.FS, id string) (*Exam, error) {
 	e := &Exam{ID: id}
 	if err := decode(fsys, path.Join(id, "exam.yaml"), e); err != nil {
 		return nil, err
+	}
+	// A map loses the order of the file, so read the names again as a list.
+	var raw struct {
+		Domains yaml.Node `yaml:"domains"`
+	}
+	body, err := fs.ReadFile(fsys, path.Join(id, "exam.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+	e.place = map[string]int{}
+	for i := 0; i < len(raw.Domains.Content); i += 2 {
+		e.place[raw.Domains.Content[i].Value] = i
 	}
 	total := 0
 	for _, weight := range e.Domains {

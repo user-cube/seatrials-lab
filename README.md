@@ -52,7 +52,7 @@ After the first check, press `s` to read the solution. Press `q` to go back to t
 
 <img src="docs/images/check.png" width="720" alt="A solved task, with the points of each check">
 
-The nodes have the tools of the exam hosts: `kubectl` with the alias `k` and Bash completion, `yq`, `curl`, `wget` and `man`. Use `sudo -i` to be root.
+The nodes have the tools of the exam hosts: `kubectl` with the alias `k` and Bash completion, `yq`, `curl`, `wget` and `man`. Use `sudo` for the commands that need root. `kubectl` works only for your own user, so after `sudo -i` it says `localhost:8080 was refused`.
 
 You can also use `kubectl` from your computer. This points it to the lab, only in that terminal:
 
@@ -77,14 +77,14 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `helm-upgrade` | Cluster Architecture, Installation and Configuration | 7 min |
 | `kustomize-overlay` | Cluster Architecture, Installation and Configuration | 7 min |
 | `operator-install` | Cluster Architecture, Installation and Configuration | 8 min |
-| `gateway-route` | Services and Networking | 8 min |
-| `network-policy` | Services and Networking | 10 min |
-| `service-exposure` | Services and Networking | 10 min |
-| `dns-repair` | Services and Networking | 10 min |
 | `rollout-rollback` | Workloads and Scheduling | 8 min |
 | `pod-scheduling` | Workloads and Scheduling | 10 min |
 | `app-config` | Workloads and Scheduling | 10 min |
 | `pod-autoscaling` | Workloads and Scheduling | 6 min |
+| `gateway-route` | Services and Networking | 8 min |
+| `network-policy` | Services and Networking | 10 min |
+| `service-exposure` | Services and Networking | 10 min |
+| `dns-repair` | Services and Networking | 10 min |
 | `storage-class` | Storage | 6 min |
 | `volume-claim` | Storage | 12 min |
 | `api-server-down` | Troubleshooting | 15 min |

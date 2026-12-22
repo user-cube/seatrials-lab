@@ -2,6 +2,8 @@
 
 A StorageClass says which provisioner creates the volumes, and how. The default class is only an annotation, so the new class needs it, and the old one must lose it.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the classes
 
 ```bash
@@ -15,6 +17,8 @@ kubectl get storageclass local-path -o yaml
 ```
 
 ## 2. Create the class
+
+Save this as `class.yaml`:
 
 ```yaml
 apiVersion: storage.k8s.io/v1

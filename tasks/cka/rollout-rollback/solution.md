@@ -2,13 +2,17 @@
 
 The update asked for an image that does not exist. The new Pod can not start, so the rollout stops, and the old Pods keep running.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the rollout
 
 ```bash
-kubectl rollout status deployment/web -n shop
+kubectl rollout status deployment/web -n shop --timeout=5s
 kubectl get pods -n shop
 kubectl rollout history deployment/web -n shop
 ```
+
+The first command ends with `timed out waiting for the condition`. Without `--timeout`, it waits forever, and you leave it with Ctrl+C.
 
 One Pod is in `ImagePullBackOff`. The history has two revisions: the update is revision 2.
 

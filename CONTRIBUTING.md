@@ -34,6 +34,8 @@ A task is a folder in `tasks/<exam>/`, such as [`tasks/cka/`](tasks/cka), and it
 
 `topics` are the ids of the topics of the notes of the exam on the website, such as `[node-problems]`: for the CKA, the files in [`content/cka/notes/`](https://github.com/user-cube/seatrials/tree/main/content/cka/notes) of its repository. The website links each task to the notes of its topics, and the topics to the task. Its checks refuse an id it does not know.
 
+The statement starts with the node to work on, as in the exam. The solution says on which node each command runs, and has every command: a reader must be able to follow it word by word.
+
 Two rules:
 
 1. A check looks at the result, not at the commands. Any correct way to solve the task must pass.

@@ -138,7 +138,15 @@ func (c Client) waitNetwork(ctx context.Context) {
 
 // Stop shuts a VM down.
 func (c Client) Stop(ctx context.Context, name string) error {
-	return c.run(ctx, "stop", name)
+	err := c.run(ctx, "stop", name)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	// See Delete.
+	if statuses, listErr := c.Statuses(ctx); listErr == nil && statuses[name] == "Stopped" {
+		return nil
+	}
+	return err
 }
 
 // Clone copies a stopped VM.
@@ -147,8 +155,19 @@ func (c Client) Clone(ctx context.Context, from, to string) error {
 }
 
 // Delete removes a VM, running or not.
+//
+// After the last VM, limactl also stops the shared network. When two VMs go at
+// the same moment, both commands try it, and the second one can fail because
+// the network is already gone. Only the VM matters here.
 func (c Client) Delete(ctx context.Context, name string) error {
-	return c.run(ctx, "delete", "--force", name)
+	err := c.run(ctx, "delete", "--force", name)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	if _, statErr := os.Stat(filepath.Join(c.Home, name)); errors.Is(statErr, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // Script runs a bash script as root in a VM. The script goes in through

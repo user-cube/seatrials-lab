@@ -2,6 +2,8 @@
 
 A claim binds to a volume only if three things match: the class, the access modes and the size. The claim `site` gets all three wrong.
 
+Run every command on `cka-cp`.
+
 ## 1. Compare the volume and the claim
 
 ```bash
@@ -26,6 +28,8 @@ Most of the `spec` of a claim can not change, so delete it and create it again:
 kubectl delete pvc site -n web
 ```
 
+Save this as `site-pvc.yaml`:
+
 ```yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -49,6 +53,8 @@ The claim is `Bound` to `site-pv`. `volumeName: site-pv` in the `spec` would als
 
 ## 3. Create the Pod
 
+Save this as `site-pod.yaml`:
+
 ```yaml
 apiVersion: v1
 kind: Pod
@@ -66,6 +72,10 @@ spec:
     - name: site
       persistentVolumeClaim:
         claimName: site
+```
+
+```bash
+kubectl apply -f site-pod.yaml
 ```
 
 The volume has a `nodeAffinity` for `cka-w1`, so the scheduler puts the Pod there by itself.

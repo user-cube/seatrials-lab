@@ -5,6 +5,22 @@ lab: cluster
 topics: [backup-and-restore]
 
 statement: |
+  ## Nodes
+
+  Work on `cka-cp`. You can use `sudo` without a password:
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  At the end, you may also need the worker:
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  ## Task
+
   Someone deleted the namespace `shop` by mistake. There is a snapshot of etcd
   from before that, on `cka-cp`: `/opt/backup/etcd.db`.
 
@@ -19,18 +35,6 @@ statement: |
 
   - etcd runs as a static Pod on `cka-cp`
   - `etcdctl` and `etcdutl` are installed on `cka-cp`
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
 
 setup:
   - nodes: [cka-cp]

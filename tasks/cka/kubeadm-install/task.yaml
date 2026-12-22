@@ -5,6 +5,25 @@ lab: empty
 topics: [prepare-the-nodes, clusters-with-kubeadm]
 
 statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password, and the Kubernetes documentation.
+
+  | Node | Address |
+  |---|---|
+  | `cka-cp` | 10.110.0.11 |
+  | `cka-w1` | 10.110.0.12 |
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  ## Task
+
   You have two Ubuntu nodes with nothing installed: `cka-cp` and `cka-w1`.
   Create a Kubernetes cluster on them with `kubeadm`.
 
@@ -16,23 +35,6 @@ statement: |
   - The API server advertises the address **10.110.0.11**
   - The Pod network uses the range **10.244.0.0/16**
   - A network plugin of your choice, so that both nodes are `Ready` and CoreDNS runs
-
-  ## Nodes
-
-  | Node | Address |
-  |---|---|
-  | `cka-cp` | 10.110.0.11 |
-  | `cka-w1` | 10.110.0.12 |
-
-  Open a shell on a node. You can use `sudo` without a password, and the Kubernetes documentation.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
 
 solution:
   - nodes: [cka-cp, cka-w1]

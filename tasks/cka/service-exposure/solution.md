@@ -2,6 +2,8 @@
 
 The Service `web` has two faults: its selector matches no Pod, and it sends traffic to a port where nothing listens.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the endpoints
 
 ```bash
@@ -26,6 +28,8 @@ nginx listens on `8080`, in a port called `http`. The Service sends traffic to `
 kubectl edit service web -n shop
 ```
 
+Change two values, and leave the rest as it is: `app: website` becomes `app: web`, and `targetPort: 80` becomes `targetPort: http`.
+
 ```yaml
 spec:
   selector:
@@ -34,6 +38,14 @@ spec:
     - port: 80
       targetPort: http
 ```
+
+`wget` says `Connection refused` when either value is still wrong. Look at the endpoints to know which one:
+
+```bash
+kubectl get endpointslices -n shop -l kubernetes.io/service-name=web
+```
+
+Without addresses, the selector is wrong. With addresses and port `80`, `targetPort` is wrong. The right result has the addresses of the two Pods and port `8080`.
 
 A `targetPort` can be the name of the port in the container. Then the Service keeps working if the number changes.
 
@@ -45,7 +57,11 @@ A `targetPort` can be the name of the port in the container. Then the Service ke
 kubectl expose deployment web -n shop --name=web-public --type=NodePort --port=80 --target-port=http --dry-run=client -o yaml > web-public.yaml
 ```
 
-Add `nodePort: 30080` under the port, and apply it:
+Open the file, and add only the line `nodePort: 30080`:
+
+```bash
+vim web-public.yaml
+```
 
 ```yaml
   ports:

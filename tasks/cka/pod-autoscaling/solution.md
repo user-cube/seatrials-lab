@@ -2,6 +2,8 @@
 
 A HorizontalPodAutoscaler (HPA) compares the use of the Pods with a target, and changes the replicas of the Deployment.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the application
 
 ```bash
@@ -12,6 +14,8 @@ kubectl get deployment web -n front -o jsonpath='{.spec.template.spec.containers
 `kubectl top` works, so there are metrics. The container requests `50m` of CPU, so the HPA can calculate a percentage.
 
 ## 2. Create the HPA
+
+Save this as `hpa.yaml`:
 
 ```yaml
 apiVersion: autoscaling/v2

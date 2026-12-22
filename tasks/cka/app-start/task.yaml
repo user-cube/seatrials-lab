@@ -5,6 +5,16 @@ lab: cluster
 topics: [resource-usage, container-logs, app-configuration]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   Two applications in the namespace `shop` do not run. `kubectl get deployments -n shop`
   shows `0/2` for `api` and `0/1` for `worker`.
 
@@ -15,24 +25,6 @@ statement: |
   - The Deployment `api` has 2 Pods ready, and they get `DB_HOST=db.shop.svc`
   - Do not change the Deployment `api`
   - The Deployment `worker` has 1 Pod ready, with a memory limit of at most `128Mi`
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

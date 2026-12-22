@@ -5,6 +5,16 @@ lab: cluster
 topics: [network-policies]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   In the namespace `shop`, the NetworkPolicy `default-deny` blocks all
   incoming traffic. Now the Deployment `api` can not reach the database `db`
   either.
@@ -22,24 +32,6 @@ statement: |
 
   - Every Deployment here runs `nginx` on port 80, behind a Service with the same name
   - Test from inside a Pod: `kubectl exec -n shop deploy/api -- wget -qO- -T 2 db`
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

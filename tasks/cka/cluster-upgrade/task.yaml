@@ -5,6 +5,22 @@ lab: cluster
 topics: [cluster-upgrades]
 
 statement: |
+  ## Nodes
+
+  Work on both nodes. `kubectl` works on `cka-cp`, also as `k`:
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  You also need a shell on the worker. You can use `sudo` without a password:
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  ## Task
+
   The cluster runs Kubernetes 1.37. Upgrade it to **1.38** with `kubeadm`.
 
   ## Requirements
@@ -20,18 +36,6 @@ statement: |
   The nodes get their packages from the repository for 1.37, and each minor
   version has its own repository. The file is
   `/etc/apt/sources.list.d/kubernetes.list`.
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
 
 setup:
   - nodes: [cka-cp]

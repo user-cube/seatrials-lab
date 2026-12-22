@@ -2,6 +2,8 @@
 
 `helm upgrade` changes the version and the values in one command. When you give it a value with `--set`, it goes back to the values of the chart for all the others, unless you ask it to keep them.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the release
 
 ```bash

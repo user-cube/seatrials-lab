@@ -5,6 +5,16 @@ lab: cluster
 topics: [services, network-problems]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The Deployment `web` in the namespace `shop` runs, but its Service `web`
   does not answer: `kubectl exec -n shop deploy/client -- wget -qO- -T 2 web`
   fails.
@@ -19,24 +29,6 @@ statement: |
 
   - The nodes are `cka-cp` (`10.110.0.11`) and `cka-w1` (`10.110.0.12`)
   - `curl` is installed on the nodes
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

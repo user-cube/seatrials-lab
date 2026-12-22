@@ -2,6 +2,8 @@
 
 Each Deployment has its own fault: `api` reads a key that its ConfigMap does not have, and `worker` needs more memory than its limit.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the Pods
 
 ```bash
@@ -13,8 +15,10 @@ The Pods of `api` are `CreateContainerConfigError`: the container is never creat
 ## 2. Repair api
 
 ```bash
-kubectl describe pod -n shop -l app=api
+kubectl describe pod -n shop -l app=api --show-events
 ```
+
+With more than one Pod, `kubectl describe` hides the events, unless you add `--show-events`.
 
 The events say `couldn't find key db_host in ConfigMap shop/api`. Look at the ConfigMap:
 

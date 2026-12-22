@@ -5,6 +5,16 @@ lab: cluster
 topics: [resource-usage, container-logs]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The metrics-server is installed in the namespace `kube-system`, but
   `kubectl top nodes` fails with `Metrics API not available`.
 
@@ -17,23 +27,6 @@ statement: |
   - The metrics-server keeps running in `kube-system`, as the Deployment `metrics-server`
   - `/opt/top-pod.txt` on `cka-cp` has only the name of the Pod, such as `report-1`
 
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 setup:
   - nodes: [cka-cp]
     script: setup.sh

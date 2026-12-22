@@ -5,6 +5,22 @@ lab: cluster
 topics: [node-problems]
 
 statement: |
+  ## Nodes
+
+  `kubectl` works on `cka-cp`, also as `k`:
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  The broken node is `cka-w1`. You can use `sudo` without a password:
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  ## Task
+
   The node `cka-w1` is `NotReady`, and the Deployment `web` in the namespace
   `shop` has no Pods ready: `kubectl get deployment web -n shop` shows `0/2`.
 
@@ -16,24 +32,6 @@ statement: |
   - The repair still works after `cka-w1` restarts
   - The Deployment `web` has 2 Pods ready
   - Do not remove the node from the cluster, and do not change the Deployment
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]
