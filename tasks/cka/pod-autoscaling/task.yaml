@@ -1,0 +1,65 @@
+title: Scale an application with its load
+domain: Workloads and Scheduling
+minutes: 6
+lab: cluster
+topics: [autoscaling]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The Deployment `web` in the namespace `front` has one replica. The
+  metrics-server runs in the cluster.
+
+  - Create a HorizontalPodAutoscaler called `web` in `front`, for this Deployment
+  - It keeps between 2 and 6 replicas
+  - Its target is an average use of 60% of the CPU that the Pods request
+  - It waits 60 seconds before it removes replicas, not the default 5 minutes
+
+  Then wait about 30 seconds, until it has read the use of the Pods.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The HorizontalPodAutoscaler has the right limits and target
+    points: 3
+    node: cka-cp
+    expected: Deployment web, 2 to 6 replicas, cpu 60%
+    run: |
+      hpa=$(kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null) || { echo 'no HorizontalPodAutoscaler web'; exit 1; }
+      found=$(jq -r '"\(.spec.scaleTargetRef.kind) \(.spec.scaleTargetRef.name), \(.spec.minReplicas) to \(.spec.maxReplicas) replicas, " +
+        ([.spec.metrics[]? | if .type == "Resource" and .resource.target.type == "Utilization" then "\(.resource.name) \(.resource.target.averageUtilization)%" else "another metric" end] | join(" and "))' <<< "$hpa")
+      echo "$found"
+      [ "$found" = 'Deployment web, 2 to 6 replicas, cpu 60%' ]
+  - name: It waits 60 seconds before it removes replicas
+    points: 2
+    node: cka-cp
+    expected: 60 seconds
+    run: |
+      hpa=$(kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null) || { echo 'no HorizontalPodAutoscaler web'; exit 1; }
+      found="$(jq -r '.spec.behavior.scaleDown.stabilizationWindowSeconds // "the default 300"' <<< "$hpa") seconds"
+      echo "$found"
+      [ "$found" = '60 seconds' ]
+  - name: It reads the use of the Pods and scales the Deployment
+    points: 2
+    node: cka-cp
+    expected: reads the metrics, at least 2 Pods ready
+    run: |
+      if kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null | jq -e 'any(.status.conditions[]?; .type == "ScalingActive" and .status == "True")' >/dev/null; then metrics='reads the metrics'; else metrics='does not read the metrics yet'; fi
+      ready=$(kubectl get deployment web -n front -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
+      if [ "${ready:-0}" -ge 2 ]; then pods='at least 2 Pods ready'; else pods="Pods ready: ${ready:-0}"; fi
+      echo "$metrics, $pods"
+      [ "$metrics, $pods" = 'reads the metrics, at least 2 Pods ready' ]

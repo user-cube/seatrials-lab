@@ -74,6 +74,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `service-account-access` | Cluster Architecture, Installation and Configuration | 6 min |
 | `helm-upgrade` | Cluster Architecture, Installation and Configuration | 7 min |
 | `kustomize-overlay` | Cluster Architecture, Installation and Configuration | 7 min |
+| `operator-install` | Cluster Architecture, Installation and Configuration | 8 min |
 | `gateway-route` | Services and Networking | 8 min |
 | `network-policy` | Services and Networking | 10 min |
 | `service-exposure` | Services and Networking | 10 min |
@@ -81,6 +82,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `rollout-rollback` | Workloads and Scheduling | 8 min |
 | `pod-scheduling` | Workloads and Scheduling | 10 min |
 | `app-config` | Workloads and Scheduling | 10 min |
+| `pod-autoscaling` | Workloads and Scheduling | 6 min |
 | `storage-class` | Storage | 6 min |
 | `volume-claim` | Storage | 12 min |
 | `api-server-down` | Troubleshooting | 15 min |
