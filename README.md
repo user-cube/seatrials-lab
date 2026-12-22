@@ -91,7 +91,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 
 | Command | What it does |
 |---|---|
-| `list` | List the tasks, with your best result for each |
+| `list [exam]` | List the tasks, with your best result for each |
 | `start <task>` | Prepare a task on a clean lab and show it (`--no-tui` prints it and exits) |
 | `view` | Show the current task again |
 | `check` | Check the task and show the score |

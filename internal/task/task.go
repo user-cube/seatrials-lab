@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,18 +18,22 @@ const (
 	LabCluster = "cluster" // a working cluster
 )
 
-// Domains of the CKA curriculum and their weight in the exam.
-var Domains = map[string]int{
-	"Cluster Architecture, Installation and Configuration": 25,
-	"Services and Networking":                              20,
-	"Storage":                                              10,
-	"Troubleshooting":                                      30,
-	"Workloads and Scheduling":                             15,
+// Exam is a certification that the tasks prepare for.
+type Exam struct {
+	// ID is the name of the folder, and of the exam on the website.
+	ID    string `yaml:"-"`
+	Name  string `yaml:"name"`
+	Title string `yaml:"title"`
+	// Domains of the curriculum and their weight in the exam.
+	Domains map[string]int `yaml:"domains"`
 }
 
 // Task is one exercise.
 type Task struct {
+	// ID is the name of the folder. It is unique across the exams, so the
+	// commands need only the task.
 	ID      string `yaml:"-"`
+	Exam    *Exam  `yaml:"-"`
 	Title   string `yaml:"title"`
 	Domain  string `yaml:"domain"`
 	Minutes int    `yaml:"minutes"`
@@ -73,21 +78,37 @@ func (t *Task) Points() int {
 	return total
 }
 
-// Load reads and validates every task, sorted by domain and then by id.
+// Load reads and validates the tasks of every exam, sorted by exam, by domain
+// and then by id.
 func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
-	dirs, err := fs.Glob(fsys, "*/task.yaml")
+	files, err := fs.Glob(fsys, "*/*/task.yaml")
 	if err != nil {
 		return nil, err
 	}
 	var all []*Task
-	for _, file := range dirs {
-		t, err := load(fsys, path.Dir(file), nodes)
+	exams, seen := map[string]*Exam{}, map[string]string{}
+	for _, file := range files {
+		dir := path.Dir(file)
+		folder, id := path.Dir(dir), path.Base(dir)
+		if exams[folder] == nil {
+			if exams[folder], err = loadExam(fsys, folder); err != nil {
+				return nil, fmt.Errorf("exam %s: %w", folder, err)
+			}
+		}
+		if other := seen[id]; other != "" {
+			return nil, fmt.Errorf("task %s: %s has a task with the same name", dir, other)
+		}
+		seen[id] = folder
+		t, err := load(fsys, dir, exams[folder], nodes)
 		if err != nil {
-			return nil, fmt.Errorf("task %s: %w", path.Dir(file), err)
+			return nil, fmt.Errorf("task %s: %w", dir, err)
 		}
 		all = append(all, t)
 	}
 	sort.Slice(all, func(i, j int) bool {
+		if all[i].Exam != all[j].Exam {
+			return all[i].Exam.ID < all[j].Exam.ID
+		}
 		if all[i].Domain != all[j].Domain {
 			return all[i].Domain < all[j].Domain
 		}
@@ -96,25 +117,66 @@ func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 	return all, nil
 }
 
-func load(fsys fs.FS, id string, nodes []string) (*Task, error) {
-	raw, err := fs.ReadFile(fsys, path.Join(id, "task.yaml"))
-	if err != nil {
-		return nil, err
+// Of keeps the tasks of one exam.
+func Of(all []*Task, exam string) ([]*Task, error) {
+	var some []*Task
+	var names []string
+	for _, t := range all {
+		if t.Exam.ID == exam {
+			some = append(some, t)
+		}
+		if n := len(names); n == 0 || names[n-1] != t.Exam.ID {
+			names = append(names, t.Exam.ID)
+		}
 	}
-	t := &Task{ID: id}
+	if len(some) == 0 {
+		return nil, fmt.Errorf("there are no tasks for %q, only for %s", exam, strings.Join(names, ", "))
+	}
+	return some, nil
+}
+
+// decode reads a YAML file and refuses the fields it does not know.
+func decode(fsys fs.FS, file string, to any) error {
+	raw, err := fs.ReadFile(fsys, file)
+	if err != nil {
+		return err
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
-	if err := dec.Decode(t); err != nil {
+	return dec.Decode(to)
+}
+
+func loadExam(fsys fs.FS, id string) (*Exam, error) {
+	e := &Exam{ID: id}
+	if err := decode(fsys, path.Join(id, "exam.yaml"), e); err != nil {
 		return nil, err
 	}
-	explanation, err := fs.ReadFile(fsys, path.Join(id, "solution.md"))
+	total := 0
+	for _, weight := range e.Domains {
+		total += weight
+	}
+	switch {
+	case e.Name == "" || e.Title == "":
+		return nil, fmt.Errorf("name and title are required")
+	case total != 100:
+		return nil, fmt.Errorf("the weights of the domains add up to %d, not 100", total)
+	}
+	return e, nil
+}
+
+func load(fsys fs.FS, dir string, exam *Exam, nodes []string) (*Task, error) {
+	t := &Task{ID: path.Base(dir), Exam: exam}
+	if err := decode(fsys, path.Join(dir, "task.yaml"), t); err != nil {
+		return nil, err
+	}
+	explanation, err := fs.ReadFile(fsys, path.Join(dir, "solution.md"))
 	if err != nil {
 		return nil, err
 	}
 	t.Explanation = string(explanation)
 	for _, steps := range [][]Step{t.Setup, t.Solution} {
 		for i := range steps {
-			body, err := fs.ReadFile(fsys, path.Join(id, steps[i].Script))
+			body, err := fs.ReadFile(fsys, path.Join(dir, steps[i].Script))
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +194,7 @@ func (t *Task) validate(nodes []string) error {
 	switch {
 	case t.Title == "" || t.Statement == "":
 		return fmt.Errorf("title and statement are required")
-	case Domains[t.Domain] == 0:
+	case t.Exam.Domains[t.Domain] == 0:
 		return fmt.Errorf("unknown domain %q", t.Domain)
 	case t.Minutes <= 0:
 		return fmt.Errorf("minutes must be more than 0")

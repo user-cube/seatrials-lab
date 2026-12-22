@@ -6,7 +6,7 @@ body:
     id: need
     attributes:
       label: What would it help you practice or do?
-      description: For a task, name the topic of the public CKA curriculum. Never use content from the real exam.
+      description: For a task, name the topic of the public curriculum of the exam. Never use content from the real exam.
     validations:
       required: true
   - type: textarea

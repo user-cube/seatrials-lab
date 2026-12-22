@@ -129,7 +129,7 @@ func showView(ctx context.Context, l *lab.Lab) error {
 func root() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "seatrials",
-		Short:         "Hands-on CKA practice on local virtual machines",
+		Short:         "Hands-on practice for the Kubernetes exams on local virtual machines",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -141,17 +141,23 @@ func root() *cobra.Command {
 
 func listCmd() *cobra.Command {
 	return &cobra.Command{
-		Use: "list", Short: "List the tasks", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Use: "list [exam]", Short: "List the tasks, of every exam or of one", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
 			l, err := newLab()
 			if err != nil {
 				return err
+			}
+			all := l.Tasks
+			if len(args) == 1 {
+				if all, err = task.Of(all, strings.ToLower(args[0])); err != nil {
+					return err
+				}
 			}
 			st, err := l.Store.Load()
 			if err != nil {
 				return err
 			}
-			printStyled(tui.List(l.Tasks, st.Best))
+			printStyled(tui.List(all, st.Best))
 			return nil
 		},
 	}
@@ -485,14 +491,18 @@ func versionCmd() *cobra.Command {
 
 func exportCmd() *cobra.Command {
 	return &cobra.Command{
-		Use: "export", Args: cobra.NoArgs, Hidden: true,
-		Short: "Print the tasks as JSON for the website",
-		RunE: func(*cobra.Command, []string) error {
+		Use: "export <exam>", Args: cobra.ExactArgs(1), Hidden: true,
+		Short: "Print the tasks of an exam as JSON for the website",
+		RunE: func(_ *cobra.Command, args []string) error {
 			l, err := newLab()
 			if err != nil {
 				return err
 			}
-			return export.Write(os.Stdout, l.Tasks)
+			some, err := task.Of(l.Tasks, args[0])
+			if err != nil {
+				return err
+			}
+			return export.Write(os.Stdout, some)
 		},
 	}
 }

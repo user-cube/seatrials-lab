@@ -254,12 +254,18 @@ func List(all []*task.Task, best map[string]state.Best) string {
 	}
 	fmt.Fprintf(&b, "\n  %s %s  %d of %d tasks solved\n", Bar(fraction, 32, green),
 		green.Bold(true).Render(fmt.Sprintf("%3d%%", int(fraction*100))), solved, len(all))
+	// The name of the exam shows only when the list has more than one.
+	several := len(all) > 0 && all[0].Exam != all[len(all)-1].Exam
+	var exam *task.Exam
 	domain := ""
 	for _, t := range all {
-		if t.Domain != domain {
-			domain = t.Domain
+		if several && t.Exam != exam {
+			fmt.Fprintf(&b, "\n  %s %s\n", bold.Reverse(true).Render(" "+t.Exam.Name+" "), bold.Render(t.Exam.Title))
+		}
+		if t.Domain != domain || t.Exam != exam {
+			exam, domain = t.Exam, t.Domain
 			fmt.Fprintf(&b, "\n  %s %s\n", cyan.Bold(true).Render(domain),
-				faint.Render(fmt.Sprintf("%d%% of the exam", task.Domains[domain])))
+				faint.Render(fmt.Sprintf("%d%% of the exam", exam.Domains[domain])))
 		}
 		mark, note := faint.Render("○"), faint.Render("not done")
 		if r, ok := best[t.ID]; ok {

@@ -1,4 +1,4 @@
-// Command seatrials runs hands-on CKA practice tasks on local virtual machines.
+// Command seatrials runs hands-on practice tasks for the Kubernetes exams on local virtual machines.
 package main
 
 import (

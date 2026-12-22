@@ -37,16 +37,6 @@ func TestTasksAreValid(t *testing.T) {
 	}
 }
 
-func TestDomainWeightsAddUpTo100(t *testing.T) {
-	total := 0
-	for _, w := range task.Domains {
-		total += w
-	}
-	if total != 100 {
-		t.Errorf("total is %d", total)
-	}
-}
-
 func TestLoadRefusesBadTasks(t *testing.T) {
 	const good = `
 title: A
@@ -58,22 +48,26 @@ statement: Do it
 solution: [{nodes: [n1], script: fix.sh}]
 checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 `
+	const exam = "name: A\ntitle: An exam\ndomains: {Storage: 40, Networking: 60}\n"
 	cases := map[string]struct{ old, new, want string }{
 		"good":           {"", "", ""},
 		"unknown field":  {"title: A", "title: A\ntypo: 1", "typo"},
-		"unknown domain": {"Storage", "Cooking", "unknown domain"},
+		"unknown domain": {"domain: Storage", "domain: Cooking", "unknown domain"},
 		"unknown lab":    {"lab: cluster", "lab: moon", "lab must be"},
 		"unknown node":   {"nodes: [n1]", "nodes: [n2]", "unknown node"},
 		"missing script": {"fix.sh", "none.sh", "none.sh"},
 		"no points":      {"points: 1", "points: 0", "needs a name"},
 		"no topics":      {"topics: [storage]", "topics: []", "topic"},
+		"bad weights":    {"Storage: 40", "Storage: 30", "add up to 90"},
+		"exam no name":   {"name: A\n", "", "name and title"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			fsys := fstest.MapFS{
-				"a/task.yaml":   {Data: []byte(strings.Replace(good, c.old, c.new, 1))},
-				"a/fix.sh":      {Data: []byte("true")},
-				"a/solution.md": {Data: []byte("text")},
+				"x/exam.yaml":     {Data: []byte(strings.Replace(exam, c.old, c.new, 1))},
+				"x/a/task.yaml":   {Data: []byte(strings.Replace(good, c.old, c.new, 1))},
+				"x/a/fix.sh":      {Data: []byte("true")},
+				"x/a/solution.md": {Data: []byte("text")},
 			}
 			_, err := task.Load(fsys, []string{"n1"})
 			if c.want == "" && err != nil {
@@ -83,5 +77,51 @@ checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 				t.Fatalf("got %v, want an error with %q", err, c.want)
 			}
 		})
+	}
+}
+
+// folder has one task for each "exam/task" in ids.
+func folder(ids ...string) fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for _, id := range ids {
+		exam, _, _ := strings.Cut(id, "/")
+		fsys[exam+"/exam.yaml"] = &fstest.MapFile{Data: []byte("name: " + exam + "\ntitle: T\ndomains: {Storage: 100}\n")}
+		fsys[id+"/fix.sh"] = &fstest.MapFile{Data: []byte("true")}
+		fsys[id+"/solution.md"] = &fstest.MapFile{Data: []byte("text")}
+		fsys[id+"/task.yaml"] = &fstest.MapFile{Data: []byte(`
+title: A
+domain: Storage
+minutes: 5
+lab: cluster
+topics: [storage]
+statement: Do it
+solution: [{nodes: [n1], script: fix.sh}]
+checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
+`)}
+	}
+	return fsys
+}
+
+func TestSeveralExams(t *testing.T) {
+	all, err := task.Load(folder("two/a", "one/c", "one/b"), []string{"n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range all {
+		got = append(got, x.Exam.ID+"/"+x.ID)
+	}
+	if s := strings.Join(got, " "); s != "one/b one/c two/a" {
+		t.Errorf("the order is %s", s)
+	}
+	some, err := task.Of(all, "two")
+	if err != nil || len(some) != 1 || some[0].ID != "a" {
+		t.Errorf("got %v, %v, want only the task a", some, err)
+	}
+	if _, err := task.Of(all, "three"); err == nil || !strings.Contains(err.Error(), "one, two") {
+		t.Errorf("got %v, want an error that names the exams", err)
+	}
+	if _, err := task.Load(folder("one/a", "two/a"), []string{"n1"}); err == nil || !strings.Contains(err.Error(), "same name") {
+		t.Errorf("got %v, want an error for two tasks with the same name", err)
 	}
 }

@@ -31,7 +31,7 @@ brews:
       name: homebrew-tap
     directory: Formula
     homepage: https://github.com/user-cube/seatrials-lab
-    description: Hands-on CKA practice on local virtual machines
+    description: Hands-on practice for the Kubernetes exams on local virtual machines
     license: MIT
     dependencies:
       - name: lima
