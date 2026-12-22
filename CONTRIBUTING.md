@@ -52,6 +52,7 @@ An exam is a folder in [`tasks/`](tasks) with an `exam.yaml` and its tasks. The 
 ```yaml
 name: CKAD
 title: Certified Kubernetes Application Developer
+pass: 66 # the percentage that passes the exam
 domains: # from the public curriculum, with the weights
   Application Design and Build: 20
   # ...

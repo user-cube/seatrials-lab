@@ -1,5 +1,6 @@
 name: CKA
 title: Certified Kubernetes Administrator
+pass: 66
 # The domains of the public curriculum, with their weight in the exam. The list
 # of tasks follows this order, and it is the same as on the website.
 domains:

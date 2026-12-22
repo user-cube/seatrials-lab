@@ -58,7 +58,7 @@ statement: Do it
 solution: [{nodes: [n1], script: fix.sh}]
 checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 `
-	const exam = "name: A\ntitle: An exam\ndomains: {Storage: 40, Networking: 60}\n"
+	const exam = "name: A\ntitle: An exam\npass: 66\ndomains: {Storage: 40, Networking: 60}\n"
 	cases := map[string]struct{ old, new, want string }{
 		"good":           {"", "", ""},
 		"unknown field":  {"title: A", "title: A\ntypo: 1", "typo"},
@@ -69,6 +69,7 @@ checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 		"no points":      {"points: 1", "points: 0", "needs a name"},
 		"no topics":      {"topics: [storage]", "topics: []", "topic"},
 		"bad weights":    {"Storage: 40", "Storage: 30", "add up to 90"},
+		"bad pass":       {"pass: 66", "pass: 660", "percentage"},
 		"exam no name":   {"name: A\n", "", "name and title"},
 	}
 	for name, c := range cases {
@@ -95,7 +96,7 @@ func folder(ids ...string) fstest.MapFS {
 	fsys := fstest.MapFS{}
 	for _, id := range ids {
 		exam, _, _ := strings.Cut(id, "/")
-		fsys[exam+"/exam.yaml"] = &fstest.MapFile{Data: []byte("name: " + exam + "\ntitle: T\ndomains: {Storage: 100}\n")}
+		fsys[exam+"/exam.yaml"] = &fstest.MapFile{Data: []byte("name: " + exam + "\ntitle: T\npass: 66\ndomains: {Storage: 100}\n")}
 		fsys[id+"/fix.sh"] = &fstest.MapFile{Data: []byte("true")}
 		fsys[id+"/solution.md"] = &fstest.MapFile{Data: []byte("text")}
 		fsys[id+"/task.yaml"] = &fstest.MapFile{Data: []byte(`
@@ -142,7 +143,7 @@ func TestSeveralExams(t *testing.T) {
 
 func TestDomainsKeepTheOrderOfTheExam(t *testing.T) {
 	fsys := folder("one/a", "one/b", "one/c")
-	fsys["one/exam.yaml"].Data = []byte("name: A\ntitle: T\ndomains:\n  Storage: 40\n  Networking: 60\n")
+	fsys["one/exam.yaml"].Data = []byte("name: A\ntitle: T\npass: 66\ndomains:\n  Storage: 40\n  Networking: 60\n")
 	fsys["one/a/task.yaml"].Data = []byte(strings.Replace(string(fsys["one/a/task.yaml"].Data), "domain: Storage", "domain: Networking", 1))
 	all, err := task.Load(fsys, []string{"n1"})
 	if err != nil {

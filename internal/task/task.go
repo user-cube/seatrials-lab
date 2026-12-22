@@ -24,6 +24,8 @@ type Exam struct {
 	ID    string `yaml:"-"`
 	Name  string `yaml:"name"`
 	Title string `yaml:"title"`
+	// Pass is the percentage that passes the exam.
+	Pass int `yaml:"pass"`
 	// Domains of the curriculum and their weight in the exam.
 	Domains map[string]int `yaml:"domains"`
 	// place of each domain in exam.yaml, for the order of the tasks.
@@ -192,6 +194,8 @@ func loadExam(fsys fs.FS, id string) (*Exam, error) {
 	switch {
 	case e.Name == "" || e.Title == "":
 		return nil, fmt.Errorf("name and title are required")
+	case e.Pass <= 0 || e.Pass > 100:
+		return nil, fmt.Errorf("pass must be a percentage, not %d", e.Pass)
 	case total != 100:
 		return nil, fmt.Errorf("the weights of the domains add up to %d, not 100", total)
 	}
