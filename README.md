@@ -82,6 +82,9 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `volume-claim` | Storage | 12 min |
 | `api-server-down` | Troubleshooting | 15 min |
 | `node-not-ready` | Troubleshooting | 10 min |
+| `app-start` | Troubleshooting | 10 min |
+| `probe-failures` | Troubleshooting | 10 min |
+| `metrics-top` | Troubleshooting | 12 min |
 
 ## Commands
 

@@ -1,0 +1,80 @@
+title: Repair applications that do not start
+domain: Troubleshooting
+minutes: 10
+lab: cluster
+
+statement: |
+  Two applications in the namespace `shop` do not run. `kubectl get deployments -n shop`
+  shows `0/2` for `api` and `0/1` for `worker`.
+
+  Find why each one fails, and repair them.
+
+  ## Requirements
+
+  - The Deployment `api` has 2 Pods ready, and they get `DB_HOST=db.shop.svc`
+  - Do not change the Deployment `api`
+  - The Deployment `worker` has 1 Pod ready, with a memory limit of at most `128Mi`
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Deployment api has 2 Pods ready
+    points: 3
+    node: cka-cp
+    expected: 2 of 2 Pods ready
+    run: |
+      ready=$(kubectl get deployment api -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 2 Pods ready"
+      [ "$ready" = 2 ]
+  - name: api gets DB_HOST, and its Deployment did not change
+    points: 2
+    node: cka-cp
+    expected: DB_HOST=db.shop.svc, Deployment unchanged
+    run: |
+      host=$(kubectl exec -n shop deploy/api -- printenv DB_HOST 2>/dev/null)
+      gen=$(kubectl get deployment api -n shop -o jsonpath='{.metadata.generation}') || exit 1
+      if [ "$gen" = 1 ]; then same=unchanged; else same=changed; fi
+      echo "DB_HOST=${host:-nothing}, Deployment $same"
+      [ "$host" = db.shop.svc ] && [ "$gen" = 1 ]
+  - name: The Deployment worker has 1 Pod ready
+    points: 3
+    node: cka-cp
+    expected: 1 of 1 Pods ready
+    run: |
+      ready=$(kubectl get deployment worker -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} of 1 Pods ready"
+      [ "$ready" = 1 ]
+  - name: worker has a new memory limit of at most 128Mi
+    points: 2
+    node: cka-cp
+    expected: a limit above 32Mi, and of 128Mi or less
+    run: |
+      limit=$(kubectl get deployment worker -n shop -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}') || exit 1
+      if [ -z "$limit" ]; then echo 'no limit'; exit 1; fi
+      echo "a limit of $limit"
+      bytes=$(numfmt --from=auto "$limit") || exit 1
+      [ "$bytes" -gt 33554432 ] && [ "$bytes" -le 134217728 ]
