@@ -117,6 +117,9 @@ func live(ctx context.Context, l *lab.Lab, title string, brief bool, work func(c
 // showView opens the view of the current task. A check from the view takes the
 // lock only while it runs, like the check command.
 func showView(ctx context.Context, l *lab.Lab) error {
+	if st, err := l.Store.Load(); err != nil || st.Exam.Running() {
+		return errors.Join(err, lab.ErrExam)
+	}
 	return tui.View(ctx, l.Store, l.Task, func(ctx context.Context, r progress.Reporter) error {
 		unlock, err := l.Store.Lock()
 		if err != nil {
@@ -155,14 +158,23 @@ func root() *cobra.Command {
 
 // examCmd opens the tasks of one exam, to choose one.
 func examCmd(e *task.Exam) *cobra.Command {
-	var list bool
+	var list, exam, oneWay, yes bool
+	var count int
 	cmd := &cobra.Command{
 		Use: e.ID, Short: "Choose a task of the " + e.Name + " exam (--list prints them)", Args: cobra.NoArgs,
 		Long: "Choose a task of the " + e.Title + " (" + e.Name + ") exam, and start it.\n\n" +
-			"With --list, print the tasks with your best results.",
-		Example:     "  seatrials " + e.ID + "\n  seatrials " + e.ID + " --list",
+			"With --list, print the tasks with your best results.\n\n" +
+			"With --exam, take a mock exam: several tasks with one clock, and a score at the end. " +
+			"If one is in progress, it continues.",
+		Example:     "  seatrials " + e.ID + "\n  seatrials " + e.ID + " --list\n  seatrials " + e.ID + " --exam",
 		Annotations: map[string]string{examKey: e.ID},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if exam {
+				return mockExam(cmd, e.ID, count, oneWay, yes)
+			}
+			if cmd.Flags().Changed("tasks") || oneWay {
+				return errors.New("--tasks and --one-way need --exam")
+			}
 			if list || !interactive() {
 				return printList(e.ID)
 			}
@@ -170,6 +182,11 @@ func examCmd(e *task.Exam) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&list, "list", "l", false, "print the tasks and exit")
+	cmd.Flags().BoolVar(&exam, "exam", false, "take a mock exam, or continue it")
+	cmd.Flags().BoolVar(&oneWay, "one-way", false, "do not keep the VMs of a task that you leave: less disk space, but you can not go back to it")
+	cmd.Flags().IntVar(&count, "tasks", 10, "number of tasks of the mock exam")
+	yesFlag(cmd, &yes)
+	cmd.MarkFlagsMutuallyExclusive("list", "exam")
 	return cmd
 }
 
@@ -195,7 +212,7 @@ func pickTasks(cmd *cobra.Command, exam string) error {
 		if err != nil || t == nil {
 			return err
 		}
-		if st.Task != nil && st.Task.ID == t.ID && st.Task.FinishedAt == nil {
+		if !st.Exam.Running() && st.Task != nil && st.Task.ID == t.ID && st.Task.FinishedAt == nil {
 			err = showView(cmd.Context(), l)
 		} else {
 			err = startTask(cmd, t.ID, false, false)
@@ -285,12 +302,18 @@ func viewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if interactive() {
-				return showView(cmd.Context(), l)
-			}
 			st, err := l.Store.Load()
 			if err != nil {
 				return err
+			}
+			if interactive() {
+				if st.Exam.Running() {
+					return runExam(cmd)
+				}
+				return showView(cmd.Context(), l)
+			}
+			if st.Exam.Running() {
+				return lab.ErrExam
 			}
 			if st.Task == nil {
 				return errors.New("no task in progress: run \"seatrials start <task>\"")
@@ -343,6 +366,9 @@ func solutionCmd() *cobra.Command {
 			st, err := l.Store.Load()
 			if err != nil {
 				return err
+			}
+			if st.Exam.Running() {
+				return lab.ErrExam
 			}
 			id := ""
 			switch {
@@ -531,6 +557,9 @@ func resetProgress(args []string, yes bool) error {
 		delete(st.Best, args[0])
 	} else {
 		st.Best = nil
+		if !st.Exam.Running() {
+			st.Exam = nil
+		}
 	}
 	if err := l.Store.Save(st); err != nil {
 		return err
@@ -702,6 +731,9 @@ func yesFlag(cmd *cobra.Command, yes *bool) {
 // confirmReplace asks before the work of an unfinished task is lost.
 func confirmReplace(l *lab.Lab, yes bool) error {
 	st, err := l.Store.Load()
+	if err == nil && !yes && st.Exam.Running() {
+		return confirm("This ends your mock exam without a score (" + examLeft(st) + "). Continue?")
+	}
 	if err != nil || yes || st.Task == nil || st.Task.FinishedAt != nil {
 		return err
 	}

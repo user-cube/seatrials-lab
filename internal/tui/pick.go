@@ -43,7 +43,7 @@ func Pick(ctx context.Context, tasks []*task.Task, st *state.State) (*task.Task,
 func newPick(tasks []*task.Task, st *state.State) pickModel {
 	m := pickModel{tasks: tasks, best: st.Best, body: viewport.New()}
 	last := 0
-	if st.Task != nil {
+	if st.Task != nil && !st.Exam.Running() {
 		for i, t := range tasks {
 			if t.ID == st.Task.ID {
 				last = i

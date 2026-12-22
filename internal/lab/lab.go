@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,12 @@ var nodeTemplate []byte
 //go:embed wait.sh
 var waitScript string
 
+//go:embed return.sh
+var returnScript string
+
+//go:embed kubelet.sh
+var kubeletScript string
+
 // Lab controls the VMs in one folder.
 type Lab struct {
 	Lima     lima.Client
@@ -91,6 +98,10 @@ var (
 	stepStop    = progress.Step{ID: "stop", Title: "Stop the VMs", Estimate: 30 * time.Second}
 	stepDelete  = progress.Step{ID: "delete", Title: "Delete every VM", Estimate: 3 * time.Second}
 	stepCheck   = progress.Step{ID: "check", Title: "Check your work", Estimate: 2 * time.Second}
+	stepKeep    = progress.Step{ID: "keep", Title: "Stop its VMs and keep them", Estimate: 35 * time.Second}
+	stepReturn  = progress.Step{ID: "return", Title: "Start its VMs again", Estimate: 10 * time.Second}
+	stepAgain   = progress.Step{ID: "again", Title: "Wait for its cluster", Estimate: 45 * time.Second}
+	stepHandIn  = progress.Step{ID: "handin", Title: "Check the task", Estimate: 10 * time.Second}
 	stepSolve   = progress.Step{ID: "solve", Title: "Run the solution", Estimate: 60 * time.Second}
 )
 
@@ -205,7 +216,7 @@ func (l *Lab) Up(ctx context.Context, kind string) error {
 			stopped = append(stopped, n)
 		}
 	}
-	if err := l.Lima.StartAll(ctx, stopped); err != nil {
+	if err := l.startAgain(ctx, stopped, kind); err != nil {
 		return err
 	}
 	if err := l.done(); err != nil {
@@ -214,8 +225,20 @@ func (l *Lab) Up(ctx context.Context, kind string) error {
 	return l.SyncKubeconfig(ctx)
 }
 
+// startAgain starts VMs that hold the work of the user.
+func (l *Lab) startAgain(ctx context.Context, stopped []string, kind string) error {
+	if err := l.Lima.StartAll(ctx, stopped); err != nil || kind != task.LabCluster || !slices.Contains(stopped, controlPlane) {
+		return err
+	}
+	_, err := l.output(ctx, controlPlane, kubeletScript, nil)
+	return err
+}
+
 // Fresh replaces the lab with a clean one and forgets the current task.
 func (l *Lab) Fresh(ctx context.Context, kind string) error {
+	if err := l.leaveExam(ctx); err != nil {
+		return err
+	}
 	return l.fresh(ctx, kind)
 }
 
@@ -534,7 +557,15 @@ func (l *Lab) buildCluster(ctx context.Context) error {
 }
 
 // Start prepares a clean lab with the problem of a task, and starts its clock.
+// It leaves a mock exam that is in progress.
 func (l *Lab) Start(ctx context.Context, t *task.Task) error {
+	if err := l.leaveExam(ctx); err != nil {
+		return err
+	}
+	return l.start(ctx, t)
+}
+
+func (l *Lab) start(ctx context.Context, t *task.Task) error {
 	var extra []progress.Step
 	setup := stepSetup
 	setup.ID += "-" + t.ID
@@ -560,6 +591,9 @@ func (l *Lab) Start(ctx context.Context, t *task.Task) error {
 		return err
 	}
 	st.Task = &state.Attempt{ID: t.ID, StartedAt: time.Now()}
+	if st.Exam.Running() {
+		st.Exam.Waiting = true
+	}
 	return l.Store.Save(st)
 }
 
@@ -573,8 +607,20 @@ func (l *Lab) Solve(ctx context.Context, t *task.Task) error {
 }
 
 // Check runs the checks of the current task and saves the results. With keep,
-// the result can become the best one of the task.
+// the result can become the best one of the task. A mock exam shows no results
+// before its end.
 func (l *Lab) Check(ctx context.Context, keep bool) (*task.Task, *state.Attempt, error) {
+	st, err := l.Store.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	if st.Exam.Running() {
+		return nil, nil, ErrExam
+	}
+	return l.check(ctx, keep)
+}
+
+func (l *Lab) check(ctx context.Context, keep bool) (*task.Task, *state.Attempt, error) {
 	st, err := l.Store.Load()
 	if err != nil {
 		return nil, nil, err

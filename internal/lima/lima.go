@@ -154,6 +154,11 @@ func (c Client) Clone(ctx context.Context, from, to string) error {
 	return c.run(ctx, "clone", "--tty=false", from, to)
 }
 
+// Rename gives another name to a stopped VM.
+func (c Client) Rename(ctx context.Context, from, to string) error {
+	return c.run(ctx, "rename", "--tty=false", from, to)
+}
+
 // Delete removes a VM, running or not.
 //
 // After the last VM, limactl also stops the shared network. When two VMs go at

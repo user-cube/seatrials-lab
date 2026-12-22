@@ -20,6 +20,8 @@ type State struct {
 	// Bases maps each finished base image to the fingerprint of its sources.
 	Bases map[string]string `json:"bases,omitempty"`
 	Task  *Attempt          `json:"task,omitempty"`
+	// Exam is the mock exam in progress, or the last one that ended.
+	Exam *Exam `json:"exam,omitempty"`
 	// Best keeps the best result of each task.
 	Best map[string]Best `json:"best,omitempty"`
 	// Seconds is how long each step of the setup took the last time.
