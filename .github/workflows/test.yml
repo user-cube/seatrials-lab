@@ -113,31 +113,12 @@ jobs:
           repository: user-cube/seatrials
           token: ${{ steps.app.outputs.token }}
           path: site
-      - name: Commit as the app
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          SLUG: ${{ steps.app.outputs.app-slug }}
-        working-directory: site
-        run: |
-          git config user.name "${SLUG}[bot]"
-          git config user.email "$(gh api "/users/$SLUG%5Bbot%5D" --jq .id)+${SLUG}[bot]@users.noreply.github.com"
+          persist-credentials: false
       - id: sync
-        run: bash .github/site/sync.sh site "$TAG"
-        env:
-          TAG: ${{ needs.release.outputs.tag }}
+        run: bash .github/site/sync.sh site
       - name: Open or update the pull request
         if: steps.sync.outputs.changed == 'true'
-        working-directory: site
+        run: bash .github/site/pull-request.sh site "$TAG"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          # The branch is made again from main at each release, so it replaces what was there.
-          git push --force origin lab-tasks
-          title="feat(cka): update the tasks to seatrials-lab $TAG"
-          body="The tasks of [seatrials-lab $TAG](https://github.com/user-cube/seatrials-lab/releases/tag/$TAG), exported with \`seatrials export\` to \`content/cka/lab.json\`."
-          if [ -n "$(gh pr list --head lab-tasks --state open --json number --jq '.[].number')" ]; then
-            gh pr edit lab-tasks --title "$title" --body "$body"
-          else
-            gh pr create --base main --head lab-tasks --title "$title" --body "$body"
-          fi
