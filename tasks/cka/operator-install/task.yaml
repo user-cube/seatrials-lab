@@ -3,6 +3,10 @@ domain: Cluster Architecture, Installation and Configuration
 minutes: 8
 lab: cluster
 topics: [custom-resources-and-operators]
+also:
+  ckad:
+    domain: Application Environment, Configuration and Security
+    topics: [custom-resources-and-operators]
 
 statement: |
   ## Node

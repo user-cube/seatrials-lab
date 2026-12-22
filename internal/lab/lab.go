@@ -76,10 +76,16 @@ func (l *Lab) Kubeconfig() string { return filepath.Join(l.Store.Dir, "kubeconfi
 
 // Task finds a task by its id.
 func (l *Lab) Task(id string) (*task.Task, error) {
-	for _, t := range l.Tasks {
-		if t.ID == id {
-			return t, nil
-		}
+	return l.TaskOf(id, "")
+}
+
+// Current finds the task of an attempt, as the exam of the attempt has it.
+func (l *Lab) Current(a *state.Attempt) (*task.Task, error) { return l.TaskOf(a.ID, a.Exam) }
+
+// TaskOf finds a task by its id, as one exam has it.
+func (l *Lab) TaskOf(id, exam string) (*task.Task, error) {
+	if t := task.Find(l.Tasks, id, exam); t != nil {
+		return t, nil
 	}
 	return nil, fmt.Errorf("there is no task %q: run \"seatrials list\" to see them", id)
 }
@@ -590,7 +596,7 @@ func (l *Lab) start(ctx context.Context, t *task.Task) error {
 	if err != nil {
 		return err
 	}
-	st.Task = &state.Attempt{ID: t.ID, StartedAt: time.Now()}
+	st.Task = &state.Attempt{ID: t.ID, Exam: t.Exam.ID, StartedAt: time.Now()}
 	if st.Exam.Running() {
 		st.Exam.Waiting = true
 	}
@@ -628,7 +634,7 @@ func (l *Lab) check(ctx context.Context, keep bool) (*task.Task, *state.Attempt,
 	if st.Task == nil {
 		return nil, nil, errors.New("no task in progress: run \"seatrials start <task>\"")
 	}
-	t, err := l.Task(st.Task.ID)
+	t, err := l.Current(st.Task)
 	if err != nil {
 		return nil, nil, err
 	}

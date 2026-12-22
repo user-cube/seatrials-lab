@@ -3,6 +3,10 @@ domain: Workloads and Scheduling
 minutes: 10
 lab: cluster
 topics: [app-configuration]
+also:
+  ckad:
+    domain: Application Environment, Configuration and Security
+    topics: [app-configuration, secrets]
 
 statement: |
   ## Node

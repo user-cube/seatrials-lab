@@ -3,6 +3,10 @@ domain: Workloads and Scheduling
 minutes: 8
 lab: cluster
 topics: [rollouts-and-rollbacks]
+also:
+  ckad:
+    domain: Application Deployment
+    topics: [rolling-updates]
 
 statement: |
   ## Node

@@ -3,6 +3,10 @@ domain: Troubleshooting
 minutes: 10
 lab: cluster
 topics: [network-problems, self-healing]
+also:
+  ckad:
+    domain: Application Observability and Maintenance
+    topics: [probes-and-health-checks, debugging]
 
 statement: |
   ## Node

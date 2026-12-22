@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/user-cube/seatrials-lab)](https://github.com/user-cube/seatrials-lab/releases)
 [![License: MIT](https://img.shields.io/github/license/user-cube/seatrials-lab)](LICENSE)
 
-Hands-on practice for the Certified Kubernetes Administrator (CKA) exam. `seatrials` prepares a problem on a real cluster, in virtual machines on your computer, and checks your result.
+Hands-on practice for two Kubernetes exams: the Certified Kubernetes Administrator (CKA) and the Certified Kubernetes Application Developer (CKAD). `seatrials` prepares a problem on a real cluster, in virtual machines on your computer, and checks your result.
 
 ![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
 
-It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, and has tasks for the five domains of the exam.
+It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new. The CKA has tasks for its five domains. The CKAD has just started: for now, it shares 13 tasks with the CKA.
 
 ## What you need
 
@@ -85,39 +85,41 @@ Each task has its own VMs. The tool keeps the ones of a task that you leave, up 
 seatrials cka --exam --one-way
 ```
 
-The tasks of more than 15 minutes are not in the draw.
+The tasks of more than 15 minutes are not in the draw. For the CKAD, use `seatrials ckad --exam`.
 
 ## Tasks
 
 <img src="docs/images/list.png" width="620" alt="The start of the list of tasks, by domain, with your best result for each">
 
-| Task | Domain | Time |
-|---|---|---|
-| `kubeadm-install` | Cluster Architecture, Installation and Configuration | 30 min |
-| `cluster-upgrade` | Cluster Architecture, Installation and Configuration | 25 min |
-| `etcd-restore` | Cluster Architecture, Installation and Configuration | 15 min |
-| `service-account-access` | Cluster Architecture, Installation and Configuration | 6 min |
-| `helm-upgrade` | Cluster Architecture, Installation and Configuration | 7 min |
-| `kustomize-overlay` | Cluster Architecture, Installation and Configuration | 7 min |
-| `operator-install` | Cluster Architecture, Installation and Configuration | 8 min |
-| `rollout-rollback` | Workloads and Scheduling | 8 min |
-| `pod-scheduling` | Workloads and Scheduling | 10 min |
-| `app-config` | Workloads and Scheduling | 10 min |
-| `pod-autoscaling` | Workloads and Scheduling | 6 min |
-| `node-agent` | Workloads and Scheduling | 8 min |
-| `gateway-route` | Services and Networking | 8 min |
-| `ingress-route` | Services and Networking | 8 min |
-| `network-policy` | Services and Networking | 10 min |
-| `service-exposure` | Services and Networking | 10 min |
-| `dns-repair` | Services and Networking | 10 min |
-| `storage-class` | Storage | 6 min |
-| `volume-claim` | Storage | 12 min |
-| `api-server-down` | Troubleshooting | 15 min |
-| `node-not-ready` | Troubleshooting | 10 min |
-| `app-start` | Troubleshooting | 10 min |
-| `probe-failures` | Troubleshooting | 10 min |
-| `metrics-top` | Troubleshooting | 12 min |
-| `log-search` | Troubleshooting | 5 min |
+| Task | Domain in the CKA | Exams | Time |
+|---|---|---|---|
+| `kubeadm-install` | Cluster Architecture, Installation and Configuration | CKA | 30 min |
+| `cluster-upgrade` | Cluster Architecture, Installation and Configuration | CKA | 25 min |
+| `etcd-restore` | Cluster Architecture, Installation and Configuration | CKA | 15 min |
+| `service-account-access` | Cluster Architecture, Installation and Configuration | CKA, CKAD | 6 min |
+| `helm-upgrade` | Cluster Architecture, Installation and Configuration | CKA, CKAD | 7 min |
+| `kustomize-overlay` | Cluster Architecture, Installation and Configuration | CKA, CKAD | 7 min |
+| `operator-install` | Cluster Architecture, Installation and Configuration | CKA, CKAD | 8 min |
+| `rollout-rollback` | Workloads and Scheduling | CKA, CKAD | 8 min |
+| `pod-scheduling` | Workloads and Scheduling | CKA | 10 min |
+| `app-config` | Workloads and Scheduling | CKA, CKAD | 10 min |
+| `pod-autoscaling` | Workloads and Scheduling | CKA | 6 min |
+| `node-agent` | Workloads and Scheduling | CKA | 8 min |
+| `gateway-route` | Services and Networking | CKA | 8 min |
+| `ingress-route` | Services and Networking | CKA, CKAD | 8 min |
+| `network-policy` | Services and Networking | CKA, CKAD | 10 min |
+| `service-exposure` | Services and Networking | CKA, CKAD | 10 min |
+| `dns-repair` | Services and Networking | CKA | 10 min |
+| `storage-class` | Storage | CKA | 6 min |
+| `volume-claim` | Storage | CKA, CKAD | 12 min |
+| `api-server-down` | Troubleshooting | CKA | 15 min |
+| `node-not-ready` | Troubleshooting | CKA | 10 min |
+| `app-start` | Troubleshooting | CKA, CKAD | 10 min |
+| `probe-failures` | Troubleshooting | CKA, CKAD | 10 min |
+| `metrics-top` | Troubleshooting | CKA | 12 min |
+| `log-search` | Troubleshooting | CKA, CKAD | 5 min |
+
+The CKAD shows its tasks by its own domains. A task has one result, so what you solve for one exam is solved for the other: `seatrials ckad --list` shows them.
 
 ## Commands
 
@@ -125,6 +127,7 @@ The tasks of more than 15 minutes are not in the draw.
 |---|---|
 | `cka` | Choose a task of the CKA and start it (`--list` prints the tasks and exits) |
 | `cka --exam` | Take a mock exam of the CKA, or continue it (`--one-way` keeps no VMs, but you can not go back to a task) |
+| `ckad` | The same for the CKAD, also with `--list` and `--exam` |
 | `list [exam]` | List the tasks, with your best result for each |
 | `start <task>` | Prepare a task on a clean lab and show it (`--no-tui` prints it and exits) |
 | `view` | Show the current task again |

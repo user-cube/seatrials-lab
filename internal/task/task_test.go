@@ -153,3 +153,43 @@ func TestDomainsKeepTheOrderOfTheExam(t *testing.T) {
 		t.Errorf("the order is %s, want bca: Storage is first in the file", got)
 	}
 }
+
+func TestTaskOfSeveralExams(t *testing.T) {
+	share := func(also string) fstest.MapFS {
+		fsys := folder("two/a", "two/b", "one/c")
+		fsys["one/exam.yaml"].Data = []byte("name: One\ntitle: T\npass: 66\ndomains: {Networking: 100}\n")
+		fsys["one/c/task.yaml"].Data = []byte(strings.Replace(string(fsys["one/c/task.yaml"].Data), "domain: Storage", "domain: Networking", 1))
+		fsys["two/a/task.yaml"].Data = append(fsys["two/a/task.yaml"].Data, also...)
+		return fsys
+	}
+	all, err := task.Load(share("also: {one: {domain: Networking, topics: [routes]}}\n"), []string{"n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	some, err := task.Of(all, "one")
+	if err != nil || len(some) != 2 || some[0].ID != "a" || some[0].Domain != "Networking" || some[0].Topics[0] != "routes" || some[0].Exam.ID != "one" {
+		t.Errorf("got %v, %v, want the task a as the exam one has it", some, err)
+	}
+	if some, err = task.Of(all, "two"); err != nil || len(some) != 2 || some[0].Domain != "Storage" || some[0].Topics[0] != "storage" {
+		t.Errorf("got %v, %v, want the tasks of two as they were", some, err)
+	}
+	// Without an exam, or with one that does not have the task, it is its own.
+	for exam, want := range map[string]string{"": "two", "one": "one", "two": "two", "three": "two"} {
+		if x := task.Find(all, "a", exam); x == nil || x.Exam.ID != want {
+			t.Errorf("for the exam %q: got %v, want the task of %s", exam, x, want)
+		}
+	}
+	if x := task.Find(all, "z", "one"); x != nil {
+		t.Errorf("got %v, want no task", x)
+	}
+	for also, want := range map[string]string{
+		"also: {one: {domain: Cooking, topics: [routes]}}\n": "unknown domain",
+		"also: {one: {domain: Networking}}\n":                "topic",
+		"also: {three: {domain: Storage, topics: [x]}}\n":    "exam three",
+		"also: {two: {domain: Storage, topics: [x]}}\n":      "its own exam",
+	} {
+		if _, err := task.Load(share(also), []string{"n1"}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want an error with %q", also, err, want)
+		}
+	}
+}

@@ -3,6 +3,10 @@ domain: Cluster Architecture, Installation and Configuration
 minutes: 7
 lab: cluster
 topics: [helm-and-kustomize]
+also:
+  ckad:
+    domain: Application Deployment
+    topics: [helm-packages]
 
 statement: |
   ## Node

@@ -3,6 +3,10 @@ domain: Troubleshooting
 minutes: 5
 lab: cluster
 topics: [container-logs]
+also:
+  ckad:
+    domain: Application Observability and Maintenance
+    topics: [container-logs]
 
 statement: |
   ## Node

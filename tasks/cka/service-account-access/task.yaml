@@ -3,6 +3,10 @@ domain: Cluster Architecture, Installation and Configuration
 minutes: 6
 lab: cluster
 topics: [access-control]
+also:
+  ckad:
+    domain: Application Environment, Configuration and Security
+    topics: [service-accounts, access-and-admission-control]
 
 statement: |
   ## Node

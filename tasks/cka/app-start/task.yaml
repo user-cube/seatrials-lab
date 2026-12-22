@@ -3,6 +3,10 @@ domain: Troubleshooting
 minutes: 10
 lab: cluster
 topics: [resource-usage, container-logs, app-configuration]
+also:
+  ckad:
+    domain: Application Observability and Maintenance
+    topics: [debugging, container-logs, app-configuration, requests-limits-and-quotas]
 
 statement: |
   ## Node

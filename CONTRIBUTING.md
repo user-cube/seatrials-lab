@@ -34,6 +34,15 @@ A task is a folder in `tasks/<exam>/`, such as [`tasks/cka/`](tasks/cka), and it
 
 `topics` are the ids of the topics of the notes of the exam on the website, such as `[node-problems]`: for the CKA, the files in [`content/cka/notes/`](https://github.com/user-cube/seatrials/tree/main/content/cka/notes) of its repository. The website links each task to the notes of its topics, and the topics to the task. Its checks refuse an id it does not know.
 
+A task that also fits another exam stays in one folder, and `also` in its `task.yaml` says where it belongs there. It has one result for both. Use it only when the whole task is in the curriculum of the other exam:
+
+```yaml
+also:
+  ckad:
+    domain: Services and Networking
+    topics: [ingress-rules]
+```
+
 The statement starts with the node to work on, as in the exam. The solution says on which node each command runs, and has every command: a reader must be able to follow it word by word.
 
 Two rules:
@@ -47,7 +56,7 @@ Two rules:
 
 ## Add an exam
 
-An exam is a folder in [`tasks/`](tasks) with an `exam.yaml` and its tasks. The folder has the id of the exam on the website, such as `ckad`:
+An exam is a folder in [`tasks/`](tasks) with an `exam.yaml` and its tasks. It can also use tasks of other exams, with `also`. The folder has the id of the exam on the website, such as `ckad`:
 
 ```yaml
 name: CKAD

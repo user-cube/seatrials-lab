@@ -3,6 +3,10 @@ domain: Services and Networking
 minutes: 10
 lab: cluster
 topics: [network-policies]
+also:
+  ckad:
+    domain: Services and Networking
+    topics: [network-policies]
 
 statement: |
   ## Node

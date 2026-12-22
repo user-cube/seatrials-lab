@@ -3,6 +3,10 @@ domain: Storage
 minutes: 12
 lab: cluster
 topics: [persistent-volume-claims, volumes-and-access-modes]
+also:
+  ckad:
+    domain: Application Design and Build
+    topics: [persistent-and-ephemeral-volumes]
 
 statement: |
   ## Node

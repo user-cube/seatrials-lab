@@ -246,18 +246,25 @@ func List(all []*task.Task, best map[string]state.Best) string {
 
 // solvedBar renders how many of the tasks are solved.
 func solvedBar(all []*task.Task, best map[string]state.Best) string {
-	solved := 0
+	solved, total := 0, 0
+	seen := map[string]bool{}
 	for _, t := range all {
+		// A task that several exams use counts once.
+		if seen[t.ID] {
+			continue
+		}
+		seen[t.ID] = true
+		total++
 		if best[t.ID].Solved() {
 			solved++
 		}
 	}
 	fraction := 0.0
-	if len(all) > 0 {
-		fraction = float64(solved) / float64(len(all))
+	if total > 0 {
+		fraction = float64(solved) / float64(total)
 	}
 	return fmt.Sprintf("  %s %s  %d of %d tasks solved", Bar(fraction, 32, green),
-		green.Bold(true).Render(fmt.Sprintf("%3d%%", int(fraction*100))), solved, len(all))
+		green.Bold(true).Render(fmt.Sprintf("%3d%%", int(fraction*100))), solved, total)
 }
 
 func examTitle(e *task.Exam) string {

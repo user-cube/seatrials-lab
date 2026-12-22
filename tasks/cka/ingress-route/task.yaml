@@ -3,6 +3,10 @@ domain: Services and Networking
 minutes: 8
 lab: cluster
 topics: [gateways-and-ingress]
+also:
+  ckad:
+    domain: Services and Networking
+    topics: [ingress-rules]
 
 statement: |
   ## Node
