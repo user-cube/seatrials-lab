@@ -1,0 +1,62 @@
+title: Route traffic with the Gateway API
+domain: Services and Networking
+minutes: 8
+lab: cluster
+topics: [gateways-and-ingress]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The namespace `shop` has the Services `store` and `api`, both on port 80.
+  The cluster has the Gateway API and the GatewayClass `traefik`.
+
+  - Create a Gateway called `web` in `shop`, with this class, that listens for HTTP on port 80
+  - Create an HTTPRoute called `shop` in `shop`, for the host `shop.example.com`
+  - Send the paths that start with `/api` to the Service `api`, and all others to `store`
+
+  The controller answers on port `30080` of the nodes, so you can test it on `cka-cp`:
+
+  ```bash
+  curl -H 'Host: shop.example.com' http://localhost:30080/
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Gateway web is ready and has the route
+    points: 3
+    node: cka-cp
+    expected: class traefik, HTTP on port 80, programmed, route accepted
+    run: |
+      gateway=$(kubectl get gateway web -n shop -o json 2>/dev/null) || { echo 'no Gateway web'; exit 1; }
+      class=$(jq -r .spec.gatewayClassName <<< "$gateway")
+      if jq -e 'any(.spec.listeners[]; .protocol == "HTTP" and .port == 80)' <<< "$gateway" >/dev/null; then listener='HTTP on port 80'; else listener='no HTTP on port 80'; fi
+      if jq -e 'any(.status.conditions[]?; .type == "Programmed" and .status == "True")' <<< "$gateway" >/dev/null; then ready=programmed; else ready='not programmed'; fi
+      if kubectl get httproute shop -n shop -o json 2>/dev/null | jq -e 'any(.status.parents[]?; .parentRef.name == "web" and any(.conditions[]; .type == "Accepted" and .status == "True"))' >/dev/null; then route='route accepted'; else route='no route accepted'; fi
+      found="class $class, $listener, $ready, $route"
+      echo "$found"
+      [ "$found" = 'class traefik, HTTP on port 80, programmed, route accepted' ]
+  - name: shop.example.com sends each path to its Service
+    points: 5
+    node: cka-cp
+    expected: "/: store, /cart: store, /api: api, /api/items: api, other host: nothing"
+    run: |
+      get() { curl -s --max-time 3 -H "Host: $1" "http://10.110.0.11:30080$2" | grep -oxE 'store|api' || echo nothing; }
+      h=shop.example.com
+      found="/: $(get $h /), /cart: $(get $h /cart), /api: $(get $h /api), /api/items: $(get $h /api/items), other host: $(get other.example.com /)"
+      echo "$found"
+      [ "$found" = '/: store, /cart: store, /api: api, /api/items: api, other host: nothing' ]

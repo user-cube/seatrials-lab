@@ -1,0 +1,53 @@
+title: Create the default StorageClass
+domain: Storage
+minutes: 6
+lab: cluster
+topics: [storage-classes]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The provisioner `rancher.io/local-path` runs in the cluster, and the
+  StorageClass `local-path` uses it.
+
+  - Create a StorageClass called `local-keep` with the same provisioner
+  - Its volumes stay when their claim is deleted
+  - It creates a volume only when a Pod uses the claim
+  - Make `local-keep` the only default class of the cluster
+  - Do not delete `local-path`
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The StorageClass local-keep has the right settings
+    points: 4
+    node: cka-cp
+    expected: rancher.io/local-path, Retain, WaitForFirstConsumer
+    run: |
+      class=$(kubectl get storageclass local-keep -o json 2>/dev/null | jq -r '"\(.provisioner), \(.reclaimPolicy), \(.volumeBindingMode)"')
+      echo "${class:-no class local-keep}"
+      [ "$class" = 'rancher.io/local-path, Retain, WaitForFirstConsumer' ]
+  - name: local-keep is the only default class
+    points: 3
+    node: cka-cp
+    expected: "default: local-keep, and local-path still exists"
+    run: |
+      classes=$(kubectl get storageclass -o json)
+      default=$(jq -r '[.items[] | select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true") | .metadata.name] | join(" ")' <<< "$classes")
+      if jq -e 'any(.items[]; .metadata.name == "local-path")' <<< "$classes" >/dev/null; then other='still exists'; else other='is gone'; fi
+      echo "default: ${default:-none}, and local-path $other"
+      [ "$default" = local-keep ] && [ "$other" = 'still exists' ]
