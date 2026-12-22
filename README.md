@@ -102,7 +102,8 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `env` | Print the setting that points `kubectl` to the lab |
 | `up` | Start the lab with a working cluster (`--empty` for two clean VMs) |
 | `down` | Stop the VMs and keep the work |
-| `reset` | Replace the lab with a clean one |
+| `reset` | Replace the lab with a clean one. Your best results stay |
+| `reset --progress [task]` | Delete your best results, of every task or only of one. The lab stays |
 | `version` | Print the version, and say if there is a newer one |
 | `delete` | Delete every VM of this tool. Your best results stay |
 

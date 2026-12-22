@@ -3,6 +3,9 @@ package cli
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/user-cube/seatrials-lab/internal/state"
 )
 
 func TestSSHPassesFlagsToTheNode(t *testing.T) {
@@ -14,4 +17,51 @@ func TestSSHPassesFlagsToTheNode(t *testing.T) {
 	if got := cmd.Flags().Args(); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
+}
+
+func TestResetProgress(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	t.Setenv("SEATRIALS_HOME", store.Dir)
+	err := store.Save(&state.State{
+		Lab:  "cluster",
+		Task: &state.Attempt{ID: "app-start", StartedAt: time.Now()},
+		Best: map[string]state.Best{"node-not-ready": {Points: 8, Total: 8}, "app-start": {Points: 1, Total: 8}, "old-task": {Points: 1, Total: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) error {
+		cmd := root()
+		cmd.SetArgs(append([]string{"reset"}, args...))
+		return cmd.Execute()
+	}
+	left := func(want int) {
+		t.Helper()
+		st, err := store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(st.Best) != want || st.Lab != "cluster" || st.Task == nil {
+			t.Errorf("got %+v, want %d results, and the lab and the task as they were", st, want)
+		}
+	}
+	for _, args := range [][]string{{"node-not-ready"}, {"--progress", "a", "b"}, {"--progress", "--yes", "no-such-task"}} {
+		if run(args...) == nil {
+			t.Errorf("%q works", args)
+		}
+	}
+	left(3)
+	for _, c := range []struct {
+		task string
+		left int
+	}{{"node-not-ready", 2}, {"node-not-ready", 2}, {"old-task", 1}} {
+		if err := run("--progress", "--yes", c.task); err != nil {
+			t.Error(err)
+		}
+		left(c.left)
+	}
+	if err := run("--progress", "--yes"); err != nil {
+		t.Error(err)
+	}
+	left(0)
 }
