@@ -32,11 +32,13 @@ go install github.com/user-cube/seatrials-lab/cmd/seatrials@latest
 ## Do a task
 
 1. Open two terminals side by side.
-2. In the first one, start a task. It stays open with the text and the clock.
+2. In the first one, open the tasks of the exam. Choose one with the arrows, and press Enter to start it. It stays open with the text and the clock.
 
    ```bash
-   seatrials start node-not-ready
+   seatrials cka
    ```
+
+   If you know the name of the task, you can also start it directly: `seatrials start node-not-ready`.
 
 3. In the second one, open a shell on a node, as in the exam, and solve the task there.
 
@@ -46,7 +48,7 @@ go install github.com/user-cube/seatrials-lab/cmd/seatrials@latest
 
 4. Press `c` in the first terminal to check the result. You get points for each part that is right, and you can check as many times as you want.
 
-After the first check, press `s` to read the solution.
+After the first check, press `s` to read the solution. Press `q` to go back to the list and choose the next task.
 
 <img src="docs/images/check.png" width="720" alt="A solved task, with the points of each check">
 
@@ -95,6 +97,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 
 | Command | What it does |
 |---|---|
+| `cka` | Choose a task of the CKA and start it (`--list` prints the tasks and exits) |
 | `list [exam]` | List the tasks, with your best result for each |
 | `start <task>` | Prepare a task on a clean lab and show it (`--no-tui` prints it and exits) |
 | `view` | Show the current task again |

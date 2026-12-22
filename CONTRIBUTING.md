@@ -55,7 +55,7 @@ domains: # from the public curriculum, with the weights
   # ...
 ```
 
-Every exam uses the same two nodes and the same cluster. With more than one, `seatrials list` groups the tasks by exam, and `seatrials list ckad` shows only one.
+Every exam uses the same two nodes and the same cluster. The folder also gives the exam its own command, such as `seatrials ckad`, so its name can not be the one of another command. With more than one exam, `seatrials list` groups the tasks by exam.
 
 ## Update the website
 

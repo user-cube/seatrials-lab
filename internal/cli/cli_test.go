@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
+	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/tasks"
 )
 
 func TestSSHPassesFlagsToTheNode(t *testing.T) {
@@ -64,4 +66,26 @@ func TestResetProgress(t *testing.T) {
 		t.Error(err)
 	}
 	left(0)
+}
+
+func TestEveryExamHasACommand(t *testing.T) {
+	t.Setenv("SEATRIALS_HOME", t.TempDir())
+	exams, err := task.Exams(tasks.FS)
+	if err != nil || len(exams) == 0 {
+		t.Fatalf("got %d exams, %v", len(exams), err)
+	}
+	for _, e := range exams {
+		// An exam with the name of another command would never open.
+		cmd, _, err := root().Find([]string{e.ID})
+		if err != nil || cmd.Annotations[examKey] != e.ID {
+			t.Errorf("%q opens %q, %v", e.ID, cmd.Name(), err)
+		}
+		for _, args := range [][]string{{e.ID, "--list"}, {"list", e.ID}} {
+			cmd := root()
+			cmd.SetArgs(args)
+			if err := cmd.Execute(); err != nil {
+				t.Errorf("%q: %v", args, err)
+			}
+		}
+	}
 }

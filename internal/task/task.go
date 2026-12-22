@@ -117,6 +117,23 @@ func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 	return all, nil
 }
 
+// Exams reads every exam, sorted by id.
+func Exams(fsys fs.FS) ([]*Exam, error) {
+	files, err := fs.Glob(fsys, "*/exam.yaml")
+	if err != nil {
+		return nil, err
+	}
+	var all []*Exam
+	for _, file := range files {
+		e, err := loadExam(fsys, path.Dir(file))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		all = append(all, e)
+	}
+	return all, nil
+}
+
 // Of keeps the tasks of one exam.
 func Of(all []*Task, exam string) ([]*Task, error) {
 	var some []*Task
