@@ -1,0 +1,9 @@
+name: CKA
+title: Certified Kubernetes Administrator
+# The domains of the public curriculum, with their weight in the exam.
+domains:
+  Cluster Architecture, Installation and Configuration: 25
+  Services and Networking: 20
+  Storage: 10
+  Troubleshooting: 30
+  Workloads and Scheduling: 15

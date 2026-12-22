@@ -78,15 +78,26 @@ func TestBarIsFullOnlyAtTheEnd(t *testing.T) {
 }
 
 func TestListShowsTheBestResults(t *testing.T) {
+	one := &task.Exam{ID: "one", Name: "ONE", Title: "First exam", Domains: map[string]int{"Storage": 100}}
+	two := &task.Exam{ID: "two", Name: "TWO", Title: "Second exam", Domains: map[string]int{"Storage": 40}}
 	all := []*task.Task{
-		{ID: "a", Title: "A", Domain: "Storage", Minutes: 5},
-		{ID: "b", Title: "B", Domain: "Storage", Minutes: 5},
-		{ID: "c", Title: "C", Domain: "Storage", Minutes: 5},
+		{ID: "a", Exam: one, Title: "A", Domain: "Storage", Minutes: 5},
+		{ID: "b", Exam: one, Title: "B", Domain: "Storage", Minutes: 5},
+		{ID: "c", Exam: one, Title: "C", Domain: "Storage", Minutes: 5},
 	}
 	out := ansi.Strip(List(all, map[string]state.Best{
 		"a": {Points: 8, Total: 8, Seconds: 300}, "b": {Points: 2, Total: 8},
 	}))
 	for _, want := range []string{" 33%  1 of 3 tasks solved", "solved in 05:00", "best 25%", "not done"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "First exam") {
+		t.Errorf("the exam shows, but there is only one:\n%s", out)
+	}
+	out = ansi.Strip(List(append(all, &task.Task{ID: "d", Exam: two, Title: "D", Domain: "Storage", Minutes: 5}), nil))
+	for _, want := range []string{"First exam", "Storage 100% of the exam", "Second exam", "Storage 40% of the exam"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing in:\n%s", want, out)
 		}

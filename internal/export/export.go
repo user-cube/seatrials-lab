@@ -45,12 +45,12 @@ type check struct {
 	Points int    `json:"points"`
 }
 
-// Write exports the tasks, in the order of the list command.
+// Write exports the tasks of one exam, in the order of the list command.
 func Write(w io.Writer, all []*task.Task) error {
 	var out file
 	for _, t := range all {
 		if n := len(out.Domains); n == 0 || out.Domains[n-1].Name != t.Domain {
-			out.Domains = append(out.Domains, domain{t.Domain, task.Domains[t.Domain]})
+			out.Domains = append(out.Domains, domain{t.Domain, t.Exam.Domains[t.Domain]})
 		}
 		e := entry{ID: t.ID, Title: t.Title, Domain: t.Domain, Topics: t.Topics, Minutes: t.Minutes, Points: t.Points()}
 		for _, c := range t.Checks {

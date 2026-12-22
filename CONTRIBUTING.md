@@ -2,7 +2,7 @@
 
 Problems and ideas are welcome in the [issues](https://github.com/user-cube/seatrials-lab/issues/new/choose). For a new task, open an idea first, so nobody writes the same one twice.
 
-**Never add content from the real exam or from a paid course.** Choose topics from the public [CKA curriculum](https://github.com/cncf/curriculum).
+**Never add content from the real exam or from a paid course.** Choose topics from the public [curriculum](https://github.com/cncf/curriculum) of the exam.
 
 ## Run the code
 
@@ -24,7 +24,7 @@ go test ./...
 
 ## Add a task
 
-A task is a folder in [`tasks/`](tasks), and it needs no Go code:
+A task is a folder in `tasks/<exam>/`, such as [`tasks/cka/`](tasks/cka), and it needs no Go code. Its name is unique across the exams.
 
 | File | Content |
 |---|---|
@@ -32,7 +32,7 @@ A task is a folder in [`tasks/`](tasks), and it needs no Go code:
 | `solution.md` | The explanation |
 | `*.sh` | The scripts for the setup and the solution. They run as root in the VMs |
 
-`topics` are the ids of the topics of the CKA notes on the website, such as `[node-problems]`: the files in [`content/cka/notes/`](https://github.com/user-cube/seatrials/tree/main/content/cka/notes) of its repository. The website links each task to the notes of its topics, and the topics to the task. Its checks refuse an id it does not know.
+`topics` are the ids of the topics of the notes of the exam on the website, such as `[node-problems]`: for the CKA, the files in [`content/cka/notes/`](https://github.com/user-cube/seatrials/tree/main/content/cka/notes) of its repository. The website links each task to the notes of its topics, and the topics to the task. Its checks refuse an id it does not know.
 
 Two rules:
 
@@ -43,14 +43,28 @@ Two rules:
    go run ./cmd/seatrials verify <task>
    ```
 
+## Add an exam
+
+An exam is a folder in [`tasks/`](tasks) with an `exam.yaml` and its tasks. The folder has the id of the exam on the website, such as `ckad`:
+
+```yaml
+name: CKAD
+title: Certified Kubernetes Application Developer
+domains: # from the public curriculum, with the weights
+  Application Design and Build: 20
+  # ...
+```
+
+Every exam uses the same two nodes and the same cluster. With more than one, `seatrials list` groups the tasks by exam, and `seatrials list ckad` shows only one.
+
 ## Update the website
 
-The [Sea Trials](https://seatrials.ruicoelho.dev) website shows the same tasks, from `content/cka/lab.json` in its repository. After each release, the `site` job in `.github/workflows/test.yml` exports the tasks there. When the file differs or is missing, it opens a pull request in [user-cube/seatrials](https://github.com/user-cube/seatrials), or updates the one still open, on the branch `lab-tasks`.
+The [Sea Trials](https://seatrials.ruicoelho.dev) website shows the same tasks, from `content/<exam>/lab.json` in its repository. After each release, the `site` job in `.github/workflows/test.yml` exports the tasks there. When a file differs or is missing, it opens a pull request in [user-cube/seatrials](https://github.com/user-cube/seatrials), or updates the one still open, on the branch `lab-tasks`.
 
 To see the website with tasks that are not released yet, export them to a local copy of it:
 
 ```bash
-go run ./cmd/seatrials export > ../seatrials/content/cka/lab.json
+go run ./cmd/seatrials export cka > ../seatrials/content/cka/lab.json
 ```
 
 ## Titles and releases
