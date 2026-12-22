@@ -1,0 +1,73 @@
+title: Repair the health checks of an application
+domain: Troubleshooting
+minutes: 10
+lab: cluster
+
+statement: |
+  The Service `web` in the namespace `shop` does not answer:
+  `kubectl exec -n shop deploy/client -- wget -qO- -T 2 web` fails. Its Pods run,
+  but they restart again and again.
+
+  Find the causes and repair the Deployment `web`.
+
+  ## Requirements
+
+  - The Service `web` answers on port 80 inside the cluster, with the page of the Pods of `web`
+  - The Pods of `web` stop restarting
+  - The Pods of `web` keep a readiness probe and a liveness probe
+  - Do not change the Service `web`
+
+  ## Nodes
+
+  Open a shell on a node. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ```bash
+  seatrials ssh cka-w1
+  ```
+
+  To use `kubectl` from your computer, run this first:
+
+  ```bash
+  eval "$(seatrials env)"
+  ```
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Service web answers inside the cluster, without changes to it
+    points: 5
+    node: cka-cp
+    expected: the page of the web Pods, Service unchanged
+    run: |
+      page=$(kubectl exec -n shop deploy/client -- wget -qO- -T 3 http://web 2>/dev/null)
+      service=$(kubectl get service web -n shop -o jsonpath='{.spec.selector.app} {.spec.ports[0].port} {.spec.ports[0].targetPort}') || exit 1
+      if echo "$page" | grep -q 'Welcome to nginx'; then answer='the page of the web Pods'; else answer='no answer'; fi
+      if [ "$service" = 'web 80 80' ]; then same='Service unchanged'; else same='Service changed'; fi
+      echo "$answer, $same"
+      [ "$answer" = 'the page of the web Pods' ] && [ "$service" = 'web 80 80' ]
+  - name: The Pods of web keep both probes and stop restarting
+    points: 4
+    node: cka-cp
+    expected: 2 Pods with both probes, 0 restarts
+    run: |
+      probes=$(kubectl get deployment web -n shop -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.periodSeconds} {.spec.template.spec.containers[0].livenessProbe.periodSeconds}') || exit 1
+      read -r ready live <<< "$probes"
+      if [ -z "$ready" ] || [ -z "$live" ]; then echo 'a probe is missing'; exit 1; fi
+      kubectl rollout status deployment/web -n shop --timeout=5s >/dev/null 2>&1 || { echo 'the Deployment is still rolling out'; exit 1; }
+      now=$(date +%s); pods=0; restarts=0; young=0
+      while read -r start count; do
+        pods=$((pods + 1)); restarts=$((restarts + count))
+        if [ $((now - $(date -d "$start" +%s))) -lt 40 ]; then young=1; fi
+      done < <(kubectl get pods -n shop -l app=web --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.status.startTime} {.status.containerStatuses[0].restartCount}{"\n"}{end}')
+      if [ $young = 1 ]; then echo "$pods Pods, too new to tell: check again in 40 seconds"; exit 1; fi
+      echo "$pods Pods with both probes, $restarts restarts"
+      [ $pods = 2 ] && [ $restarts = 0 ]
