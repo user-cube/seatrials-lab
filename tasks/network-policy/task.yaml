@@ -2,6 +2,7 @@ title: Let only the right Pods reach a database
 domain: Services and Networking
 minutes: 10
 lab: cluster
+topics: [network-policies]
 
 statement: |
   In the namespace `shop`, the NetworkPolicy `default-deny` blocks all

@@ -2,6 +2,7 @@ title: Roll back a broken update
 domain: Workloads and Scheduling
 minutes: 8
 lab: cluster
+topics: [rollouts-and-rollbacks]
 
 statement: |
   Someone updated the Deployment `web` in the namespace `shop`, and the

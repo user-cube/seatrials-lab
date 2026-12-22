@@ -2,6 +2,7 @@ title: Restore etcd from a snapshot
 domain: Cluster Architecture, Installation and Configuration
 minutes: 15
 lab: cluster
+topics: [backup-and-restore]
 
 statement: |
   Someone deleted the namespace `shop` by mistake. There is a snapshot of etcd

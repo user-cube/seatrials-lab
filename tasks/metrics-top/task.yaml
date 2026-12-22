@@ -2,6 +2,7 @@ title: Find the Pod that uses the most CPU
 domain: Troubleshooting
 minutes: 12
 lab: cluster
+topics: [resource-usage, container-logs]
 
 statement: |
   The metrics-server is installed in the namespace `kube-system`, but

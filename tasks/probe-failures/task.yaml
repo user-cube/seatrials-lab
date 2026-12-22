@@ -2,6 +2,7 @@ title: Repair the health checks of an application
 domain: Troubleshooting
 minutes: 10
 lab: cluster
+topics: [network-problems, self-healing]
 
 statement: |
   The Service `web` in the namespace `shop` does not answer:

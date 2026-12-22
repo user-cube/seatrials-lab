@@ -28,9 +28,11 @@ A task is a folder in [`tasks/`](tasks), and it needs no Go code:
 
 | File | Content |
 |---|---|
-| `task.yaml` | The text, the domain, the time, the steps and the checks |
+| `task.yaml` | The text, the domain, the topics, the time, the steps and the checks |
 | `solution.md` | The explanation |
 | `*.sh` | The scripts for the setup and the solution. They run as root in the VMs |
+
+`topics` are the ids of the topics of the CKA notes on the website, such as `[node-problems]`: the files in [`content/cka/notes/`](https://github.com/user-cube/seatrials/tree/main/content/cka/notes) of its repository. The website links each task to the notes of its topics, and the topics to the task. Its checks refuse an id it does not know.
 
 Two rules:
 

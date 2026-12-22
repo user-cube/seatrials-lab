@@ -2,6 +2,7 @@ title: Repair a node that is NotReady
 domain: Troubleshooting
 minutes: 10
 lab: cluster
+topics: [node-problems]
 
 statement: |
   The node `cka-w1` is `NotReady`, and the Deployment `web` in the namespace

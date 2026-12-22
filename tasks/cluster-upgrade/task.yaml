@@ -2,6 +2,7 @@ title: Upgrade a cluster with kubeadm
 domain: Cluster Architecture, Installation and Configuration
 minutes: 25
 lab: cluster
+topics: [cluster-upgrades]
 
 statement: |
   The cluster runs Kubernetes 1.37. Upgrade it to **1.38** with `kubeadm`.

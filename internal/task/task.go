@@ -28,15 +28,17 @@ var Domains = map[string]int{
 
 // Task is one exercise.
 type Task struct {
-	ID        string  `yaml:"-"`
-	Title     string  `yaml:"title"`
-	Domain    string  `yaml:"domain"`
-	Minutes   int     `yaml:"minutes"`
-	Lab       string  `yaml:"lab"`
-	Statement string  `yaml:"statement"`
-	Setup     []Step  `yaml:"setup"`
-	Solution  []Step  `yaml:"solution"`
-	Checks    []Check `yaml:"checks"`
+	ID      string `yaml:"-"`
+	Title   string `yaml:"title"`
+	Domain  string `yaml:"domain"`
+	Minutes int    `yaml:"minutes"`
+	Lab     string `yaml:"lab"`
+	// Topics are the ids of the topics of the notes on the website that the task practises.
+	Topics    []string `yaml:"topics"`
+	Statement string   `yaml:"statement"`
+	Setup     []Step   `yaml:"setup"`
+	Solution  []Step   `yaml:"solution"`
+	Checks    []Check  `yaml:"checks"`
 
 	// Explanation is the text of solution.md.
 	Explanation string `yaml:"-"`
@@ -136,6 +138,8 @@ func (t *Task) validate(nodes []string) error {
 		return fmt.Errorf("minutes must be more than 0")
 	case t.Lab != LabEmpty && t.Lab != LabCluster:
 		return fmt.Errorf("lab must be %q or %q, not %q", LabEmpty, LabCluster, t.Lab)
+	case len(t.Topics) == 0:
+		return fmt.Errorf("at least one topic is required")
 	case len(t.Solution) == 0 || len(t.Checks) == 0:
 		return fmt.Errorf("at least one solution step and one check are required")
 	}

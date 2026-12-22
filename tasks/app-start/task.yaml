@@ -2,6 +2,7 @@ title: Repair applications that do not start
 domain: Troubleshooting
 minutes: 10
 lab: cluster
+topics: [resource-usage, container-logs, app-configuration]
 
 statement: |
   Two applications in the namespace `shop` do not run. `kubectl get deployments -n shop`
