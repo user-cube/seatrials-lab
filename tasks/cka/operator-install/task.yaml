@@ -1,0 +1,66 @@
+title: Install an operator and use its custom resource
+domain: Cluster Architecture, Installation and Configuration
+minutes: 8
+lab: cluster
+topics: [custom-resources-and-operators]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/website-operator` has the manifests of an operator. It makes a
+  Deployment and a Service for each `Website` in the namespace that it watches.
+
+  - Install the operator from this folder
+  - Make it watch the namespace `sites`, which already exists
+  - Create a `Website` called `docs` in `sites`, with 3 replicas and the page title `Team documentation`
+
+  The operator makes the Deployment and the Service `docs`. Do not create them
+  yourself.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The operator runs, and the cluster knows its type
+    points: 2
+    node: cka-cp
+    expected: type Website, operator ready
+    run: |
+      if kubectl get crd websites.web.example.com -o json 2>/dev/null | jq -e 'any(.status.conditions[]?; .type == "Established" and .status == "True")' >/dev/null; then type='type Website'; else type='no type Website'; fi
+      ready=$(kubectl get deployment website-operator -n website-operator -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
+      if [ "${ready:-0}" -ge 1 ]; then operator='operator ready'; else operator='operator not ready'; fi
+      echo "$type, $operator"
+      [ "$type, $operator" = 'type Website, operator ready' ]
+  - name: The Website docs has the right settings
+    points: 3
+    node: cka-cp
+    expected: "3 replicas, title: Team documentation"
+    run: |
+      found=$(kubectl get websites.web.example.com docs -n sites -o json 2>/dev/null | jq -r '"\(.spec.replicas) replicas, title: \(.spec.page.title)"')
+      echo "${found:-no Website docs in sites}"
+      [ "$found" = '3 replicas, title: Team documentation' ]
+  - name: The operator made the website
+    points: 3
+    node: cka-cp
+    expected: "3 Pods ready, page: Team documentation"
+    run: |
+      deployment=$(kubectl get deployment docs -n sites -o json 2>/dev/null) || { echo 'no Deployment docs in sites'; exit 1; }
+      jq -e 'any(.metadata.ownerReferences[]?; .kind == "Website" and .name == "docs")' <<< "$deployment" >/dev/null || { echo 'the operator did not make the Deployment docs'; exit 1; }
+      ip=$(kubectl get service docs -n sites -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+      page=$(curl -s --max-time 3 "http://${ip:-none}/" | head -c 100)
+      found="$(jq -r '.status.readyReplicas // 0' <<< "$deployment") Pods ready, page: ${page:-no answer}"
+      echo "$found"
+      [ "$found" = '3 Pods ready, page: Team documentation' ]
