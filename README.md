@@ -8,13 +8,13 @@ Hands-on practice for the Certified Kubernetes Administrator (CKA) exam. `seatri
 
 ![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
 
-It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, with twelve tasks for now.
+It is the hands-on part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can also read the tasks. It is new, and has tasks for the five domains of the exam.
 
 ## What you need
 
 - macOS or Linux (tested only on a Mac with Apple silicon)
 - [Lima](https://lima-vm.io/docs/installation/) 2.0 or later. Homebrew installs it with the tool
-- 4 GB of free memory and about 10 GB of disk
+- 4 GB of free memory and about 12 GB of disk
 - `kubectl`, only if you want to use it from your computer
 
 ## Install
@@ -38,26 +38,24 @@ go install github.com/user-cube/seatrials-lab/cmd/seatrials@latest
    seatrials start node-not-ready
    ```
 
-3. In the second one, point `kubectl` to the lab, and solve the task.
+3. In the second one, open a shell on a node, as in the exam, and solve the task there.
 
    ```bash
-   eval "$(seatrials env)"
+   seatrials ssh cka-cp
    ```
 
-4. Check the result: press `c` in the first terminal, or run this in the second one. The score shows in both.
-
-   ```bash
-   seatrials check
-   ```
+4. Press `c` in the first terminal to check the result. You get points for each part that is right, and you can check as many times as you want.
 
 After the first check, press `s` to read the solution.
 
 <img src="docs/images/check.png" width="720" alt="A solved task, with the points of each check">
 
-To work inside a node, as in the exam, open a shell there. The nodes have the tools of the exam hosts: `kubectl` with the alias `k` and Bash completion, `yq`, `curl`, `wget` and `man`. Use `sudo -i` to be root.
+The nodes have the tools of the exam hosts: `kubectl` with the alias `k` and Bash completion, `yq`, `curl`, `wget` and `man`. Use `sudo -i` to be root.
+
+You can also use `kubectl` from your computer. This points it to the lab, only in that terminal:
 
 ```bash
-seatrials ssh cka-cp
+eval "$(seatrials env)"
 ```
 
 The first start creates the VMs and the cluster, so it takes about 5 minutes. After that, a task is ready in about 2 minutes. A bar shows the progress, and it learns the times of your computer.
@@ -66,7 +64,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 
 ## Tasks
 
-<img src="docs/images/list.png" width="620" alt="The list of tasks by domain, with the ones already solved">
+<img src="docs/images/list.png" width="620" alt="The start of the list of tasks, by domain, with your best result for each">
 
 | Task | Domain | Time |
 |---|---|---|
