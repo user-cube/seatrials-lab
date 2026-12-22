@@ -5,6 +5,16 @@ lab: cluster
 topics: [network-problems, self-healing]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The Service `web` in the namespace `shop` does not answer:
   `kubectl exec -n shop deploy/client -- wget -qO- -T 2 web` fails. Its Pods run,
   but they restart again and again.
@@ -18,23 +28,6 @@ statement: |
   - The Pods of `web` keep a readiness probe and a liveness probe
   - Do not change the Service `web`
 
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 setup:
   - nodes: [cka-cp]
     script: setup.sh

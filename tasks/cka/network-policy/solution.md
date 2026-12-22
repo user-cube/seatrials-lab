@@ -2,6 +2,8 @@
 
 `default-deny` chooses every Pod in `shop` and allows no incoming traffic. Policies only allow, and they add up, so a second policy can open a way to `db` without touching the first one.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at what is there
 
 ```bash
@@ -13,6 +15,8 @@ kubectl get namespace monitoring --show-labels
 The Pods have the label `app` with the name of their Deployment. Every namespace has the label `kubernetes.io/metadata.name` with its own name.
 
 ## 2. Write the policy
+
+Save this as `db-access.yaml`:
 
 ```yaml
 apiVersion: networking.k8s.io/v1

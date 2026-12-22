@@ -2,6 +2,8 @@
 
 A ConfigMap or a Secret reaches a container in two ways: as environment variables, or as files in a volume.
 
+Run every command on `cka-cp`.
+
 ## 1. Create the Secret
 
 ```bash

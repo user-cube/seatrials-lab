@@ -2,6 +2,8 @@
 
 The access is for one namespace, so use a Role and a RoleBinding. Both go in `apps`, where the Deployments are. The ServiceAccount stays in `ci`.
 
+Run every command on `cka-cp`.
+
 ## 1. Create the ServiceAccount
 
 ```bash

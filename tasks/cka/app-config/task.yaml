@@ -5,6 +5,16 @@ lab: cluster
 topics: [app-configuration]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The Deployment `api` in the namespace `shop` needs its configuration.
   The ConfigMap `api-config` already exists.
 
@@ -14,24 +24,6 @@ statement: |
   - The containers of `api` have the environment variable `MODE`, from the key `mode` of `api-config`
   - The containers of `api` have the file `/etc/api/token`, from the key `token` of `api-secret`
   - `api` has 2 Pods ready
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

@@ -4,6 +4,8 @@ There are two problems on `cka-w1`: the kubelet service is disabled, and its con
 
 ## 1. Look at the node
 
+On `cka-cp`, as your own user, because `kubectl` is not set up for root:
+
 ```bash
 kubectl get nodes
 kubectl describe node cka-w1
@@ -13,9 +15,15 @@ The conditions say `Kubelet stopped posting node status`. The kubelet reports th
 
 `kubectl get pods -n shop` can still show the Pods as `1/1 Running`. This is the last state that the node reported, not the current one. The control plane marks the Pods as not ready, so the Deployment shows `0/2`. After about 5 minutes, it also starts to replace them.
 
-## 2. Look at the kubelet
+## 2. Look at the kubelet of cka-w1
 
-Open a shell with `seatrials ssh cka-w1`, and then:
+The broken kubelet is the one of `cka-w1`. From your computer, open a shell there:
+
+```bash
+seatrials ssh cka-w1
+```
+
+Steps 2, 3 and 4 run on `cka-w1`, so check that the prompt says `cka-w1`. On `cka-cp`, the kubelet works, and you would see `active (running)`.
 
 ```bash
 systemctl status kubelet
@@ -46,7 +54,11 @@ The file is called `ca.crt`.
 
 ## 4. Correct the configuration
 
-Edit `/var/lib/kubelet/config.yaml` and set the right path:
+Still on `cka-w1`, open the file, and change `ca-cert.crt` to `ca.crt` in `clientCAFile`:
+
+```bash
+sudo vim /var/lib/kubelet/config.yaml
+```
 
 ```yaml
 authentication:
@@ -60,12 +72,14 @@ sudo systemctl restart kubelet
 
 ## 5. Confirm
 
+On `cka-cp`:
+
 ```bash
 kubectl get nodes
 kubectl get pods -n shop
 ```
 
-The node is `Ready` in a few seconds. `systemctl is-enabled kubelet` must say `enabled`, or the problem comes back after a restart.
+The node is `Ready` in a few seconds. On `cka-w1`, `systemctl is-enabled kubelet` must say `enabled`, or the problem comes back after a restart.
 
 ## Read more
 

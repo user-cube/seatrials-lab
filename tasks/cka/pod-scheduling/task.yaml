@@ -5,6 +5,16 @@ lab: cluster
 topics: [pod-scheduling]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The Deployment `report` in the namespace `batch` has 2 Pods, and both are
   `Pending`. The node `cka-w1` is reserved for it.
 
@@ -16,24 +26,6 @@ statement: |
   - Each container requests `250m` of CPU and `256Mi` of memory, with a memory limit of `256Mi`
   - Keep the taint and the labels of `cka-w1`
   - Do not change the nodes in any other way
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

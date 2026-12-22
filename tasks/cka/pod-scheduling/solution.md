@@ -2,12 +2,16 @@
 
 There are two problems: the Pods do not tolerate the taint of `cka-w1`, and each one asks for more CPU than a node has.
 
+Run every command on `cka-cp`.
+
 ## 1. Read the events
 
 ```bash
 kubectl get pods -n batch
-kubectl describe pod -n batch -l app=report
+kubectl describe pod -n batch -l app=report --show-events
 ```
+
+With more than one Pod, `kubectl describe` hides the events, unless you add `--show-events`.
 
 The event `FailedScheduling` lists why each node was refused: `untolerated taint {dedicated: reports}`, `Insufficient cpu`, and the taint of the control plane.
 

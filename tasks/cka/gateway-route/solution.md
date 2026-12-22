@@ -2,6 +2,8 @@
 
 A Gateway is the entry point: a port and a protocol, and the class that says which controller runs it. An HTTPRoute attaches to the Gateway, and sends hosts and paths to Services.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at what exists
 
 ```bash
@@ -12,6 +14,8 @@ kubectl get service -n shop
 The class `traefik` shows `True` under `ACCEPTED`, so its controller works.
 
 ## 2. Create the Gateway
+
+Save this as `gateway.yaml`:
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -28,6 +32,8 @@ spec:
 ```
 
 ## 3. Create the HTTPRoute
+
+Save this as `route.yaml`:
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -53,7 +59,13 @@ spec:
           port: 80
 ```
 
-`kubectl apply -f` both files. A rule without `matches` accepts every path. The order of the rules does not matter, because the longest path wins.
+Apply both files:
+
+```bash
+kubectl apply -f gateway.yaml -f route.yaml
+```
+
+A rule without `matches` accepts every path. The order of the rules does not matter, because the longest path wins.
 
 ## 4. Check the result
 

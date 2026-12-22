@@ -2,6 +2,8 @@
 
 A CustomResourceDefinition (CRD) adds a type to the API. An operator is a controller, in a normal Deployment, that does the work for the objects of that type.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the manifests
 
 ```bash
@@ -31,6 +33,8 @@ kubectl explain website.spec --recursive
 The first command gives the `apiVersion`, `web.example.com/v1alpha1`. The second gives the fields: `replicas`, and `title` inside `page`. If it says `couldn't find resource`, wait some seconds: the cluster has just learned the type.
 
 ## 4. Create the Website
+
+Save this as `website.yaml`:
 
 ```yaml
 apiVersion: web.example.com/v1alpha1

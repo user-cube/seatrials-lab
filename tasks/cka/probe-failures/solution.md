@@ -2,6 +2,8 @@
 
 nginx works, but both probes of `web` are wrong. The readiness probe asks for a page that does not exist, so the Pods are never ready. The liveness probe checks a port where nothing listens, so the kubelet restarts the container again and again.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the Service and the Pods
 
 ```bash
@@ -14,8 +16,10 @@ The selector of the Service matches the Pods, but the endpoints are not ready. A
 ## 2. Read the events
 
 ```bash
-kubectl describe pod -n shop -l app=web
+kubectl describe pod -n shop -l app=web --show-events
 ```
+
+With more than one Pod, `kubectl describe` hides the events, unless you add `--show-events`. They say:
 
 ```
 Readiness probe failed: HTTP probe failed with statuscode: 404
@@ -36,6 +40,8 @@ nginx answers on port `80`, at `/`. `/healthz` gives `404`, and nothing listens 
 ```bash
 kubectl edit deployment web -n shop
 ```
+
+Change two values, and leave the rest as it is: the `path` of `readinessProbe` from `/healthz` to `/`, and the `port` of `livenessProbe` from `8080` to `80`:
 
 ```yaml
 readinessProbe:

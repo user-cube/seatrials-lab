@@ -5,6 +5,16 @@ lab: cluster
 topics: [rollouts-and-rollbacks]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   Someone updated the Deployment `web` in the namespace `shop`, and the
   update never finished: `kubectl rollout status deployment/web -n shop` waits forever.
 
@@ -13,24 +23,6 @@ statement: |
   - `web` goes back to the image it had before the update, with 3 Pods ready and up to date
   - From now on, an update never leaves fewer than 3 Pods ready: set `maxUnavailable` to `0` and `maxSurge` to `1`
   - Do not delete the Deployment
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

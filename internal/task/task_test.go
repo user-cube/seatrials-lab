@@ -20,6 +20,16 @@ func TestTasksAreValid(t *testing.T) {
 		t.Fatal("no tasks")
 	}
 	for _, x := range all {
+		// The reader always knows where to work, as in the exam.
+		if !strings.HasPrefix(x.Statement, "## Node") || !strings.Contains(x.Statement, "seatrials ssh ") {
+			t.Errorf("%s: the statement does not start with the node to work on", x.ID)
+		}
+		if !strings.Contains(x.Explanation, "`"+lab.Nodes[0]+"`") {
+			t.Errorf("%s: the solution does not say on which node to run the commands", x.ID)
+		}
+		if strings.Contains(x.Statement+x.Explanation, "seatrials env") {
+			t.Errorf("%s: kubectl runs on the nodes, not on the computer of the user", x.ID)
+		}
 		scripts := map[string]string{}
 		for _, s := range append(append([]task.Step{}, x.Setup...), x.Solution...) {
 			scripts[s.Script] = s.Body
@@ -127,5 +137,18 @@ func TestSeveralExams(t *testing.T) {
 	}
 	if _, err := task.Load(folder("one/a", "two/a"), []string{"n1"}); err == nil || !strings.Contains(err.Error(), "same name") {
 		t.Errorf("got %v, want an error for two tasks with the same name", err)
+	}
+}
+
+func TestDomainsKeepTheOrderOfTheExam(t *testing.T) {
+	fsys := folder("one/a", "one/b", "one/c")
+	fsys["one/exam.yaml"].Data = []byte("name: A\ntitle: T\ndomains:\n  Storage: 40\n  Networking: 60\n")
+	fsys["one/a/task.yaml"].Data = []byte(strings.Replace(string(fsys["one/a/task.yaml"].Data), "domain: Storage", "domain: Networking", 1))
+	all, err := task.Load(fsys, []string{"n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := all[0].ID + all[1].ID + all[2].ID; got != "bca" {
+		t.Errorf("the order is %s, want bca: Storage is first in the file", got)
 	}
 }

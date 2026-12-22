@@ -2,6 +2,8 @@
 
 There are two problems: CoreDNS has no Pods, and its configuration answers for the wrong domain.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at CoreDNS
 
 Pods send their questions to the Service `kube-dns`, and CoreDNS answers behind it.
@@ -44,6 +46,8 @@ kubectl exec -n shop deploy/client -- cat /etc/resolv.conf
 ```bash
 kubectl edit configmap coredns -n kube-system
 ```
+
+Change only `cluster.lan` in this line, and leave the rest of the file as it is:
 
 ```
 kubernetes cluster.local in-addr.arpa ip6.arpa {

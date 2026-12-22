@@ -5,6 +5,16 @@ lab: cluster
 topics: [control-plane-problems]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   Someone changed the control plane on `cka-cp`. Now `kubectl` can not connect
   to the cluster. Before that, the new Deployment `web` in the namespace `shop`
   was already stuck: its Pods did not start.
@@ -16,18 +26,6 @@ statement: |
   - The API server answers
   - Every control plane component is ready
   - The Deployment `web` has 2 Pods ready, without changes to the Deployment
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
 
 setup:
   - nodes: [cka-cp]

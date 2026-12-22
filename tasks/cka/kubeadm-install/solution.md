@@ -29,7 +29,17 @@ containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' 
 systemctl restart containerd
 ```
 
-Add the Kubernetes package repository. Each minor version has its own, so use the one for v1.37. Copy the commands from [Installing kubeadm](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/), and check the version in both addresses. Then install the packages:
+Add the Kubernetes package repository. Ubuntu does not have these packages, so without this step `apt-get` says `Unable to locate package kubelet`:
+
+```bash
+mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.37/deb/ /' > /etc/apt/sources.list.d/kubernetes.list
+```
+
+Each minor version has its own repository. In the exam, copy these commands from [Installing kubeadm](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/), and check the version in both addresses.
+
+Then install the packages:
 
 ```bash
 apt-get update
@@ -39,9 +49,11 @@ apt-mark hold kubelet kubeadm kubectl
 
 The package `cri-tools` is optional. It has `crictl`, which shows the containers of a node when `kubectl` does not work.
 
+Do all of this step on `cka-w1` too, before you go on.
+
 ## 2. Create the control plane
 
-On `cka-cp`:
+On `cka-cp`, as your own user (`exit` leaves the root shell):
 
 ```bash
 sudo kubeadm init --apiserver-advertise-address=10.110.0.11 --pod-network-cidr=10.244.0.0/16
@@ -57,7 +69,7 @@ sudo chown $(id -u):$(id -g) $HOME/.kube/config
 
 ## 3. Install a network plugin
 
-The nodes stay `NotReady` until there is one. This example uses Calico:
+The nodes stay `NotReady` until there is one. This example uses Calico. On `cka-cp`:
 
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
@@ -71,9 +83,11 @@ On `cka-cp`, print the join command:
 kubeadm token create --print-join-command
 ```
 
-Run the command that it prints on `cka-w1`, with `sudo`.
+Run the command that it prints on `cka-w1`, with `sudo`. If it says `kubeadm: command not found`, step 1 is missing on `cka-w1`.
 
 ## 5. Confirm
+
+On `cka-cp`:
 
 ```bash
 kubectl get nodes -o wide

@@ -5,6 +5,16 @@ lab: cluster
 topics: [persistent-volume-claims, volumes-and-access-modes]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   The PersistentVolume `site-pv` keeps the files of a website, in the folder
   `/srv/site` of `cka-w1`. The PersistentVolumeClaim `site` in the
   namespace `web` should use it, but it is `Pending`.
@@ -15,24 +25,6 @@ statement: |
   - A Pod called `site` in `web`, with the image `nginx:alpine`, mounts the claim at `/usr/share/nginx/html`
   - The Pod `site` serves the page that is already in the volume
   - Do not change `site-pv`, and do not delete the files in `/srv/site`
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-w1]

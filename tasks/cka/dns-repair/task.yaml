@@ -5,6 +5,16 @@ lab: cluster
 topics: [name-resolution, network-problems]
 
 statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
   Pods can not find Services by name any more:
   `kubectl exec -n shop deploy/client -- nslookup web.shop.svc.cluster.local` fails.
 
@@ -16,24 +26,6 @@ statement: |
   - Pods resolve the names of Services, such as `web.shop.svc.cluster.local`
   - Pods still resolve names outside the cluster, such as `kubernetes.io`
   - Do not change the kubelet, the Pods or the Service `kube-dns`
-
-  ## Nodes
-
-  Open a shell on a node. You can use `sudo` without a password.
-
-  ```bash
-  seatrials ssh cka-cp
-  ```
-
-  ```bash
-  seatrials ssh cka-w1
-  ```
-
-  To use `kubectl` from your computer, run this first:
-
-  ```bash
-  eval "$(seatrials env)"
-  ```
 
 setup:
   - nodes: [cka-cp]

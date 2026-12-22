@@ -2,6 +2,8 @@
 
 An overlay is a directory with its own `kustomization.yaml`. It takes the base as a resource and says only what is different.
 
+Run every command on `cka-cp`.
+
 ## 1. Look at the base
 
 ```bash
@@ -11,6 +13,8 @@ kubectl kustomize /opt/shop/base
 It has the Deployment `web`, with 1 replica of `nginx:alpine`, and the Service `web`.
 
 ## 2. Write the overlay
+
+Create the folder, open the new file, and write the YAML below in it:
 
 ```bash
 mkdir -p /opt/shop/overlays/production
