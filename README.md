@@ -101,10 +101,12 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `up` | Start the lab with a working cluster (`--empty` for two clean VMs) |
 | `down` | Stop the VMs and keep the work |
 | `reset` | Replace the lab with a clean one |
-| `version` | Print the version |
+| `version` | Print the version, and say if there is a newer one |
 | `delete` | Delete every VM of this tool. Your best results stay |
 
 Everything is in `~/.seatrials`, including the VMs. Your other Lima VMs and your own kubeconfig are not touched. Set `SEATRIALS_HOME` to use another folder.
+
+Once a day, the tool asks GitHub for the number of the newest release, and shows a note when yours is older. It sends nothing about you or your results. Set `SEATRIALS_NO_UPDATE_CHECK=1` to turn it off.
 
 ## Contribute
 

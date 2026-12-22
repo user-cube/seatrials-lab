@@ -26,6 +26,7 @@ import (
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
 	"github.com/user-cube/seatrials-lab/internal/tui"
+	"github.com/user-cube/seatrials-lab/internal/update"
 	"github.com/user-cube/seatrials-lab/tasks"
 )
 
@@ -36,7 +37,10 @@ var errFailed = errors.New("failed")
 func Main() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := root().ExecuteContext(ctx)
+	cmd := root()
+	notice := newVersion(ctx, cmd)
+	err := cmd.ExecuteContext(ctx)
+	notice()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -52,16 +56,17 @@ func Main() int {
 	return 1
 }
 
-func newLab() (*lab.Lab, error) {
-	dir := os.Getenv("SEATRIALS_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		dir = filepath.Join(home, ".seatrials")
+// folder holds everything that the tool saves.
+func folder() (string, error) {
+	if dir := os.Getenv("SEATRIALS_HOME"); dir != "" {
+		return filepath.Abs(dir)
 	}
-	dir, err := filepath.Abs(dir)
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".seatrials"), err
+}
+
+func newLab() (*lab.Lab, error) {
+	dir, err := folder()
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +137,9 @@ func root() *cobra.Command {
 		Short:         "Hands-on practice for the Kubernetes exams on local virtual machines",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       currentVersion(),
 	}
+	cmd.SetVersionTemplate("{{.Version}}\n")
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
 		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
@@ -471,20 +478,58 @@ func verifyCmd() *cobra.Command {
 // version is set by the release build.
 var version string
 
+func currentVersion() string {
+	if version != "" {
+		return version
+	}
+	// "go install module@v1.2.3" records the version.
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
+}
+
+// newVersion looks for a newer release while a command runs, and returns the
+// function that shows it at the end. It never holds a command back for long.
+// Commands that other programs read, such as env, do not look for it.
+func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
+	var found chan string
+	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		dir, err := folder()
+		switch cmd.Name() {
+		case "list", "start", "view", "check", "solution", "up", "version":
+		default:
+			return
+		}
+		if err != nil || os.Getenv("SEATRIALS_NO_UPDATE_CHECK") != "" || !term.IsTerminal(os.Stderr.Fd()) {
+			return
+		}
+		found = make(chan string, 1)
+		go func() {
+			c := update.Checker{File: filepath.Join(dir, "latest.json"), URL: update.Latest}
+			found <- c.Newer(ctx, currentVersion(), cmd.Name() == "version")
+		}()
+	}
+	return func() {
+		if found == nil || ctx.Err() != nil {
+			return
+		}
+		select {
+		case v := <-found:
+			if program, err := os.Executable(); v != "" && err == nil {
+				_, _ = lipgloss.Fprint(os.Stderr, tui.NewVersion(v, currentVersion(), update.Command(program)))
+			}
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func versionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "version", Args: cobra.NoArgs,
-		Short: "Print the version",
+		Short: "Print the version, and say if there is a newer one",
 		Run: func(cmd *cobra.Command, _ []string) {
-			v := version
-			if v == "" {
-				v = "dev"
-				// "go install module@v1.2.3" records the version.
-				if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-					v = strings.TrimPrefix(info.Main.Version, "v")
-				}
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), v)
+			fmt.Fprintln(cmd.OutOrStdout(), currentVersion())
 		},
 	}
 }

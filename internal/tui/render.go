@@ -282,6 +282,12 @@ func List(all []*task.Task, best map[string]state.Best) string {
 	return b.String()
 }
 
+// NewVersion says that there is a newer release, and how to get it.
+func NewVersion(latest, current, command string) string {
+	return fmt.Sprintf("\n  %s %s\n  %s\n\n", yellow.Bold(true).Render("Version "+latest+" is available."),
+		faint.Render("You have "+current+". Update with:"), command)
+}
+
 // duration is a clock time, such as 04:30.
 func duration(d time.Duration) string {
 	total := int(d.Seconds())
