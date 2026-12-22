@@ -1,0 +1,54 @@
+title: Find errors in the logs of a Pod
+domain: Troubleshooting
+minutes: 5
+lab: cluster
+topics: [container-logs]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The Pod `payments` in the namespace `bank` has two containers, `app` and
+  `proxy`. It runs now, but `app` stopped once with an error.
+
+  - Write the line with `FATAL` that `app` printed before it stopped in `/opt/fatal.txt` on `cka-cp`
+  - Write every line with `ERROR` from the logs of `proxy` in `/opt/errors.txt` on `cka-cp`
+
+  Write the lines as they are in the logs. Do not change or delete the Pod.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: /opt/fatal.txt has the line that app printed before it stopped
+    points: 3
+    node: cka-cp
+    expected: the right line
+    run: |
+      want=$(kubectl logs payments -n bank -c app --previous 2>/dev/null | grep FATAL)
+      [ -n "$want" ] || { echo 'the logs of the stopped container are gone: start the task again'; exit 1; }
+      [ -f /opt/fatal.txt ] || { echo 'no file /opt/fatal.txt'; exit 1; }
+      got=$(grep . /opt/fatal.txt)
+      if [ "$got" = "$want" ]; then echo 'the right line'; elif [ -z "$got" ]; then echo 'the file is empty'; exit 1; else echo "other content, with $(grep -c . /opt/fatal.txt) lines"; exit 1; fi
+  - name: /opt/errors.txt has every ERROR line of proxy
+    points: 3
+    node: cka-cp
+    expected: every ERROR line, and nothing else
+    run: |
+      want=$(kubectl logs payments -n bank -c proxy 2>/dev/null | grep ERROR)
+      [ -n "$want" ] || { echo 'the logs of proxy are gone: start the task again'; exit 1; }
+      [ -f /opt/errors.txt ] || { echo 'no file /opt/errors.txt'; exit 1; }
+      got=$(grep . /opt/errors.txt)
+      if [ "$got" = "$want" ]; then echo 'every ERROR line, and nothing else'; else echo "$(grep -c ERROR /opt/errors.txt) ERROR lines of $(wc -l <<< "$want"), and $(grep . /opt/errors.txt | grep -vc ERROR) others"; exit 1; fi

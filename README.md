@@ -81,7 +81,9 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `pod-scheduling` | Workloads and Scheduling | 10 min |
 | `app-config` | Workloads and Scheduling | 10 min |
 | `pod-autoscaling` | Workloads and Scheduling | 6 min |
+| `node-agent` | Workloads and Scheduling | 8 min |
 | `gateway-route` | Services and Networking | 8 min |
+| `ingress-route` | Services and Networking | 8 min |
 | `network-policy` | Services and Networking | 10 min |
 | `service-exposure` | Services and Networking | 10 min |
 | `dns-repair` | Services and Networking | 10 min |
@@ -92,6 +94,7 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `app-start` | Troubleshooting | 10 min |
 | `probe-failures` | Troubleshooting | 10 min |
 | `metrics-top` | Troubleshooting | 12 min |
+| `log-search` | Troubleshooting | 5 min |
 
 ## Commands
 

@@ -1,0 +1,71 @@
+title: Publish an application with an Ingress
+domain: Services and Networking
+minutes: 8
+lab: cluster
+topics: [gateways-and-ingress]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The namespace `shop` has the Services `store`, on port 80, and `admin`, on
+  port 8080. The cluster has an Ingress controller, with the IngressClass
+  `traefik`.
+
+  - Create an Ingress called `shop` in `shop`, with this class, for the host `shop.example.com`
+  - Send the paths that start with `/admin` to the Service `admin`, and all others to `store`
+  - Use the certificate of the Secret `shop-tls` for HTTPS
+
+  The controller answers on the ports `30080` (HTTP) and `30443` (HTTPS) of the
+  nodes, so you can test it on `cka-cp`:
+
+  ```bash
+  curl -k --resolve shop.example.com:30443:127.0.0.1 https://shop.example.com:30443/
+  ```
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The Ingress shop has the right class and host
+    points: 2
+    node: cka-cp
+    expected: class traefik, host shop.example.com
+    run: |
+      ingress=$(kubectl get ingress shop -n shop -o json 2>/dev/null) || { echo 'no Ingress shop'; exit 1; }
+      found=$(jq -r '"class \(.spec.ingressClassName // .metadata.annotations["kubernetes.io/ingress.class"] // "not set"), host \([.spec.rules[]? | .host // "any"] | unique | join(" and "))"' <<< "$ingress")
+      echo "$found"
+      [ "$found" = 'class traefik, host shop.example.com' ]
+  - name: shop.example.com sends each path to its Service
+    points: 4
+    node: cka-cp
+    expected: "/: store, /cart: store, /admin: admin, /admin/users: admin, other host: nothing"
+    run: |
+      get() { curl -s --max-time 3 -H "Host: $1" "http://10.110.0.11:30080$2" | grep -oxE 'store|admin' || echo nothing; }
+      h=shop.example.com
+      found="/: $(get $h /), /cart: $(get $h /cart), /admin: $(get $h /admin), /admin/users: $(get $h /admin/users), other host: $(get other.example.com /)"
+      echo "$found"
+      [ "$found" = '/: store, /cart: store, /admin: admin, /admin/users: admin, other host: nothing' ]
+  - name: HTTPS uses the certificate of shop-tls
+    points: 2
+    node: cka-cp
+    expected: store, with the certificate of shop-tls
+    run: |
+      page=$(curl -sk --max-time 3 --resolve shop.example.com:30443:10.110.0.11 https://shop.example.com:30443/ | grep -oxE 'store|admin' || echo nothing)
+      sent=$(openssl s_client -connect 10.110.0.11:30443 -servername shop.example.com </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+      want=$(kubectl get secret shop-tls -n shop -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256)
+      if [ -n "$sent" ] && [ "$sent" = "$want" ]; then cert='the certificate of shop-tls'; else cert='another certificate'; fi
+      echo "$page, with $cert"
+      [ "$page, with $cert" = 'store, with the certificate of shop-tls' ]

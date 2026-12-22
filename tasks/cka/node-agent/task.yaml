@@ -1,0 +1,73 @@
+title: Run an agent on every node
+domain: Workloads and Scheduling
+minutes: 8
+lab: cluster
+topics: [self-healing, pod-scheduling]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The namespace `monitoring` is empty. Run an agent on every node of the
+  cluster, also on the control plane, and on each node that joins later.
+
+  - Create a PriorityClass called `node-agent` with the value `100000`. It is not the default of the cluster
+  - Create a DaemonSet called `agent` in `monitoring`, with this PriorityClass
+  - Its container `agent` runs the image `nginx:alpine`
+  - Before it starts, an init container with the image `busybox:1.37` writes the text `agent ready` in `index.html`, and `nginx` serves this page on port 80
+
+  `nginx` serves the files of `/usr/share/nginx/html`.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The PriorityClass node-agent has the right value
+    points: 2
+    node: cka-cp
+    expected: value 100000, not the default
+    run: |
+      class=$(kubectl get priorityclass node-agent -o json 2>/dev/null) || { echo 'no PriorityClass node-agent'; exit 1; }
+      found=$(jq -r '"value \(.value), \(if .globalDefault then "the default" else "not the default" end)"' <<< "$class")
+      echo "$found"
+      [ "$found" = 'value 100000, not the default' ]
+  - name: The DaemonSet runs on both nodes, with this priority
+    points: 4
+    node: cka-cp
+    expected: "ready with priority 100000 on: cka-cp, cka-w1"
+    run: |
+      kubectl get daemonset agent -n monitoring >/dev/null 2>&1 || { echo 'no DaemonSet agent'; exit 1; }
+      nodes=$(kubectl get pods -n monitoring -o json | jq -r '[.items[]
+        | select(any(.metadata.ownerReferences[]?; .kind == "DaemonSet" and .name == "agent"))
+        | select(.metadata.deletionTimestamp == null and .spec.priority == 100000)
+        | select(any(.spec.containers[]; .name == "agent" and (.image | test("(^|/)nginx:alpine$"))))
+        | select(any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .spec.nodeName] | unique | join(", ")')
+      echo "ready with priority 100000 on: ${nodes:-no node}"
+      [ "$nodes" = 'cka-cp, cka-w1' ]
+  - name: An init container writes the page that each Pod serves
+    points: 2
+    node: cka-cp
+    expected: "init container busybox:1.37, pages: agent ready, agent ready"
+    run: |
+      kubectl get daemonset agent -n monitoring >/dev/null 2>&1 || { echo 'no DaemonSet agent'; exit 1; }
+      init=$(kubectl get daemonset agent -n monitoring -o json | jq -r '[.spec.template.spec.initContainers[]?.image | sub("^(docker.io/)?(library/)?"; "")] | join(" and ")')
+      pages=
+      for ip in $(kubectl get pods -n monitoring -o json | jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "DaemonSet" and .name == "agent")) | select(.metadata.deletionTimestamp == null) | .status.podIP // empty'); do
+        page=$(curl -sf --max-time 3 "http://$ip/" | head -c 40 | tr -d '\n')
+        pages="$pages${pages:+, }${page:-nothing}"
+      done
+      found="init container ${init:-missing}, pages: ${pages:-none}"
+      echo "$found"
+      [ "$found" = 'init container busybox:1.37, pages: agent ready, agent ready' ]
