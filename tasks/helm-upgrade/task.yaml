@@ -1,0 +1,59 @@
+title: Upgrade an application with Helm
+domain: Cluster Architecture, Installation and Configuration
+minutes: 7
+lab: cluster
+topics: [helm-and-kustomize]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The Helm release `portal` runs in the namespace `web`. It comes from the chart
+  `podinfo` of the repository `https://stefanprodan.github.io/podinfo`.
+
+  - Upgrade the release to the version `6.17.0` of the chart
+  - Run 2 replicas, with the value `replicaCount`
+  - Keep the other values of the release
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The release portal uses the version 6.17.0 of the chart
+    points: 3
+    node: cka-cp
+    expected: podinfo-6.17.0, deployed
+    run: |
+      release=$(helm list -n web -o json 2>/dev/null | jq -r '.[] | select(.name == "portal") | "\(.chart), \(.status)"')
+      echo "${release:-no release}"
+      [ "$release" = 'podinfo-6.17.0, deployed' ]
+  - name: The release has 2 replicas and keeps its other values
+    points: 3
+    node: cka-cp
+    expected: replicaCount 2, the message and the color of before
+    run: |
+      values=$(helm get values portal -n web -o json 2>/dev/null) || { echo 'no release'; exit 1; }
+      replicas=$(jq -r '.replicaCount // 1' <<< "$values")
+      if jq -e '.ui.message == "Welcome aboard" and .ui.color == "#0b7285"' <<< "$values" >/dev/null; then kept='the message and the color of before'; else kept='the other values changed'; fi
+      echo "replicaCount $replicas, $kept"
+      [ "$replicas" = 2 ] && [ "$kept" = 'the message and the color of before' ]
+  - name: The new version runs with 2 Pods
+    points: 2
+    node: cka-cp
+    expected: 2 Pods ready with podinfo 6.17.0
+    run: |
+      read -r image ready updated < <(kubectl get deployment portal-podinfo -n web -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas} {.status.updatedReplicas}')
+      echo "${ready:-0} Pods ready with podinfo ${image##*:}"
+      [ "${image##*:}" = 6.17.0 ] && [ "$ready" = 2 ] && [ "$updated" = 2 ]

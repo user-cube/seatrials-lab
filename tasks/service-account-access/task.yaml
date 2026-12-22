@@ -1,0 +1,70 @@
+title: Give a ServiceAccount access to Deployments
+domain: Cluster Architecture, Installation and Configuration
+minutes: 6
+lab: cluster
+topics: [access-control]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  A pipeline in the namespace `ci` has to update the Deployments of the
+  namespace `apps`.
+
+  - Create the ServiceAccount `deployer` in the namespace `ci`
+  - In the namespace `apps`, allow it to `get`, `list`, `watch`, `update` and `patch` Deployments
+  - Give it no other permission, and none in other namespaces
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The ServiceAccount deployer exists in ci
+    points: 1
+    node: cka-cp
+    expected: ci/deployer
+    run: |
+      kubectl get serviceaccount deployer -n ci >/dev/null 2>&1 || { echo 'not found'; exit 1; }
+      echo ci/deployer
+  - name: It can read and update the Deployments in apps
+    points: 3
+    node: cka-cp
+    expected: get, list, watch, update, patch
+    run: |
+      can=()
+      for verb in get list watch update patch; do
+        if kubectl auth can-i "$verb" deployments.apps -n apps --as=system:serviceaccount:ci:deployer >/dev/null 2>&1; then can+=("$verb"); fi
+      done
+      all=$(printf '%s, ' "${can[@]}"); all=${all%, }
+      echo "${all:-no access}"
+      [ "$all" = 'get, list, watch, update, patch' ]
+  - name: It has no other permission
+    points: 3
+    node: cka-cp
+    expected: only the access of the task
+    run: |
+      as=--as=system:serviceaccount:ci:deployer
+      kubectl auth can-i list deployments.apps -n apps $as >/dev/null 2>&1 || { echo 'no access to the Deployments yet'; exit 1; }
+      extra=()
+      try() { if kubectl auth can-i "$1" "$2" -n "$3" $as >/dev/null 2>&1; then extra+=("$1 $2 in $3"); fi; }
+      try create deployments.apps apps
+      try delete deployments.apps apps
+      try list pods apps
+      try get secrets apps
+      try update statefulsets.apps apps
+      try list deployments.apps default
+      try list deployments.apps ci
+      if [ ${#extra[@]} -gt 0 ]; then echo "it can also ${extra[0]}"; exit 1; fi
+      echo 'only the access of the task'

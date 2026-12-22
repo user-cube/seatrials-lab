@@ -1,0 +1,70 @@
+title: Deploy an application with a Kustomize overlay
+domain: Cluster Architecture, Installation and Configuration
+minutes: 7
+lab: cluster
+topics: [helm-and-kustomize]
+
+statement: |
+  ## Node
+
+  Work on `cka-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh cka-cp
+  ```
+
+  ## Task
+
+  The directory `/opt/shop/base` on `cka-cp` has the Kustomize base of an
+  application. Create an overlay in `/opt/shop/overlays/production` that:
+
+  - uses the base, without changes to its files
+  - puts everything in the namespace `production`, which already exists
+  - runs 3 replicas of the Deployment `web`
+  - uses the image `nginx:stable-alpine`
+
+  Then apply the overlay to the cluster.
+
+setup:
+  - nodes: [cka-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [cka-cp]
+    script: fix.sh
+
+checks:
+  - name: The overlay builds the application for production
+    points: 4
+    node: cka-cp
+    expected: namespace production, 3 replicas, nginx:stable-alpine
+    run: |
+      out=$(kubectl kustomize /opt/shop/overlays/production 2>/dev/null) || { echo 'the overlay does not build'; exit 1; }
+      web=$(yq 'select(.kind == "Deployment" and .metadata.name == "web") | "namespace " + .metadata.namespace + ", " + (.spec.replicas | tostring) + " replicas, " + .spec.template.spec.containers[0].image' <<< "$out")
+      echo "${web:-no Deployment web}"
+      [ "$web" = 'namespace production, 3 replicas, nginx:stable-alpine' ]
+  - name: The overlay uses the base, and the base did not change
+    points: 2
+    node: cka-cp
+    expected: uses the base, base unchanged
+    run: |
+      cd /opt/shop/overlays/production 2>/dev/null || { echo 'no overlay'; exit 1; }
+      uses='does not use the base'
+      for f in kustomization.yaml kustomization.yml Kustomization; do
+        [ -f "$f" ] || continue
+        while read -r r; do
+          if [ "$(realpath -m -- "$r")" = /opt/shop/base ]; then uses='uses the base'; fi
+        done < <(yq '(.resources // []) + (.bases // []) | .[]' "$f")
+      done
+      if (cd /opt/shop/base && sha256sum --status -c /var/lib/seatrials-shop.sha256); then base=unchanged; else base=changed; fi
+      echo "$uses, base $base"
+      [ "$uses" = 'uses the base' ] && [ "$base" = unchanged ]
+  - name: The application runs in production
+    points: 2
+    node: cka-cp
+    expected: 3 Pods ready with nginx:stable-alpine, Service web
+    run: |
+      read -r image ready < <(kubectl get deployment web -n production -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas}' 2>/dev/null)
+      if kubectl get service web -n production >/dev/null 2>&1; then service='Service web'; else service='no Service'; fi
+      echo "${ready:-0} Pods ready with ${image:-no image}, $service"
+      [ "$ready" = 3 ] && [ "$image" = nginx:stable-alpine ] && [ "$service" = 'Service web' ]

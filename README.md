@@ -73,6 +73,9 @@ The first start creates the VMs and the cluster, so it takes about 5 minutes. Af
 | `kubeadm-install` | Cluster Architecture, Installation and Configuration | 30 min |
 | `cluster-upgrade` | Cluster Architecture, Installation and Configuration | 25 min |
 | `etcd-restore` | Cluster Architecture, Installation and Configuration | 15 min |
+| `service-account-access` | Cluster Architecture, Installation and Configuration | 6 min |
+| `helm-upgrade` | Cluster Architecture, Installation and Configuration | 7 min |
+| `kustomize-overlay` | Cluster Architecture, Installation and Configuration | 7 min |
 | `network-policy` | Services and Networking | 10 min |
 | `service-exposure` | Services and Networking | 10 min |
 | `dns-repair` | Services and Networking | 10 min |
