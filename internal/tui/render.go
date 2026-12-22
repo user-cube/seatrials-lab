@@ -240,10 +240,14 @@ func Report(t *task.Task, a *state.Attempt, width int, now time.Time) string {
 
 // List renders every task with its best result, and the total progress.
 func List(all []*task.Task, best map[string]state.Best) string {
-	var b strings.Builder
-	solved, names := 0, 0
+	text, _ := rows(all, best, "", "")
+	return "\n" + solvedBar(all, best) + "\n\n" + text
+}
+
+// solvedBar renders how many of the tasks are solved.
+func solvedBar(all []*task.Task, best map[string]state.Best) string {
+	solved := 0
 	for _, t := range all {
-		names = max(names, len(t.ID))
 		if best[t.ID].Solved() {
 			solved++
 		}
@@ -252,19 +256,36 @@ func List(all []*task.Task, best map[string]state.Best) string {
 	if len(all) > 0 {
 		fraction = float64(solved) / float64(len(all))
 	}
-	fmt.Fprintf(&b, "\n  %s %s  %d of %d tasks solved\n", Bar(fraction, 32, green),
+	return fmt.Sprintf("  %s %s  %d of %d tasks solved", Bar(fraction, 32, green),
 		green.Bold(true).Render(fmt.Sprintf("%3d%%", int(fraction*100))), solved, len(all))
+}
+
+func examTitle(e *task.Exam) string {
+	return bold.Reverse(true).Render(" "+e.Name+" ") + " " + bold.Render(e.Title)
+}
+
+// rows renders the tasks by domain. It marks the selected task and the one in
+// progress, if they are not empty, and returns the line of the selected one.
+func rows(all []*task.Task, best map[string]state.Best, selected, current string) (text string, line int) {
+	var b strings.Builder
+	names := 0
+	for _, t := range all {
+		names = max(names, len(t.ID))
+	}
 	// The name of the exam shows only when the list has more than one.
 	several := len(all) > 0 && all[0].Exam != all[len(all)-1].Exam
 	var exam *task.Exam
 	domain := ""
-	for _, t := range all {
-		if several && t.Exam != exam {
-			fmt.Fprintf(&b, "\n  %s %s\n", bold.Reverse(true).Render(" "+t.Exam.Name+" "), bold.Render(t.Exam.Title))
-		}
+	for i, t := range all {
 		if t.Domain != domain || t.Exam != exam {
+			if i > 0 {
+				b.WriteString("\n")
+			}
+			if several && t.Exam != exam {
+				fmt.Fprintf(&b, "  %s\n\n", examTitle(t.Exam))
+			}
 			exam, domain = t.Exam, t.Domain
-			fmt.Fprintf(&b, "\n  %s %s\n", cyan.Bold(true).Render(domain),
+			fmt.Fprintf(&b, "  %s %s\n", cyan.Bold(true).Render(domain),
 				faint.Render(fmt.Sprintf("%d%% of the exam", exam.Domains[domain])))
 		}
 		mark, note := faint.Render("○"), faint.Render("not done")
@@ -276,10 +297,18 @@ func List(all []*task.Task, best map[string]state.Best) string {
 				note = green.Render("solved in " + duration(time.Duration(r.Seconds*float64(time.Second))))
 			}
 		}
-		fmt.Fprintf(&b, "  %s %s  %s\n    %s\n", mark, bold.Render(fmt.Sprintf("%-*s", names, t.ID)), note,
-			t.Title+faint.Render(fmt.Sprintf(" · %d minutes", t.Minutes)))
+		if t.ID == current {
+			note = yellow.Render("in progress")
+		}
+		edge, name := " ", bold
+		if t.ID == selected {
+			edge, name = cyan.Render("▌"), cyan.Bold(true)
+			line = strings.Count(b.String(), "\n")
+		}
+		fmt.Fprintf(&b, "%s %s %s  %s\n%s   %s\n", edge, mark, name.Render(fmt.Sprintf("%-*s", names, t.ID)), note,
+			edge, t.Title+faint.Render(fmt.Sprintf(" · %d minutes", t.Minutes)))
 	}
-	return b.String()
+	return b.String(), line
 }
 
 // NewVersion says that there is a newer release, and how to get it.

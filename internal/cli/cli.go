@@ -143,29 +143,95 @@ func root() *cobra.Command {
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
 		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
+	// Every exam has its own command. An error here shows in the commands that
+	// read the tasks.
+	if exams, err := task.Exams(tasks.FS); err == nil {
+		for _, e := range exams {
+			cmd.AddCommand(examCmd(e))
+		}
+	}
 	return cmd
+}
+
+// examCmd opens the tasks of one exam, to choose one.
+func examCmd(e *task.Exam) *cobra.Command {
+	var list bool
+	cmd := &cobra.Command{
+		Use: e.ID, Short: "Choose a task of the " + e.Name + " exam (--list prints them)", Args: cobra.NoArgs,
+		Long: "Choose a task of the " + e.Title + " (" + e.Name + ") exam, and start it.\n\n" +
+			"With --list, print the tasks with your best results.",
+		Example:     "  seatrials " + e.ID + "\n  seatrials " + e.ID + " --list",
+		Annotations: map[string]string{examKey: e.ID},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if list || !interactive() {
+				return printList(e.ID)
+			}
+			return pickTasks(cmd, e.ID)
+		},
+	}
+	cmd.Flags().BoolVarP(&list, "list", "l", false, "print the tasks and exit")
+	return cmd
+}
+
+// examKey marks the commands of the exams.
+const examKey = "exam"
+
+// pickTasks shows the list again after each task, until the user closes it.
+func pickTasks(cmd *cobra.Command, exam string) error {
+	for {
+		l, err := newLab()
+		if err != nil {
+			return err
+		}
+		some, err := task.Of(l.Tasks, exam)
+		if err != nil {
+			return err
+		}
+		st, err := l.Store.Load()
+		if err != nil {
+			return err
+		}
+		t, err := tui.Pick(cmd.Context(), some, st)
+		if err != nil || t == nil {
+			return err
+		}
+		if st.Task != nil && st.Task.ID == t.ID && st.Task.FinishedAt == nil {
+			err = showView(cmd.Context(), l)
+		} else {
+			err = startTask(cmd, t.ID, false, false)
+		}
+		// Without a yes to replace the work, the list opens again.
+		if err != nil && !errors.Is(err, errFailed) {
+			return err
+		}
+	}
+}
+
+// printList prints the tasks of one exam, or of all when it is empty.
+func printList(exam string) error {
+	l, err := newLab()
+	if err != nil {
+		return err
+	}
+	all := l.Tasks
+	if exam != "" {
+		if all, err = task.Of(all, exam); err != nil {
+			return err
+		}
+	}
+	st, err := l.Store.Load()
+	if err != nil {
+		return err
+	}
+	printStyled(tui.List(all, st.Best))
+	return nil
 }
 
 func listCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "list [exam]", Short: "List the tasks, of every exam or of one", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			l, err := newLab()
-			if err != nil {
-				return err
-			}
-			all := l.Tasks
-			if len(args) == 1 {
-				if all, err = task.Of(all, strings.ToLower(args[0])); err != nil {
-					return err
-				}
-			}
-			st, err := l.Store.Load()
-			if err != nil {
-				return err
-			}
-			printStyled(tui.List(all, st.Best))
-			return nil
+			return printList(strings.ToLower(strings.Join(args, "")))
 		},
 	}
 }
@@ -175,36 +241,40 @@ func startCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "start <task>", Short: "Prepare a task on a clean lab and show it", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var l *lab.Lab
-			var t *task.Task
-			// The lock ends before the view opens, so "check" can run next to it.
-			err := withLab(func(ctx context.Context, lb *lab.Lab, args []string) error {
-				l = lb
-				var err error
-				if t, err = l.Task(args[0]); err != nil {
-					return err
-				}
-				if err := confirmReplace(l, yes); err != nil {
-					return err
-				}
-				return live(ctx, l, "Starting "+t.ID, false, func(ctx context.Context) error {
-					return l.Start(ctx, t)
-				})
-			})(cmd, args)
-			if err != nil {
-				return err
-			}
-			if !plain && interactive() {
-				return showView(cmd.Context(), l)
-			}
-			fmt.Println()
-			printStyled(tui.Statement(t, style(), width()))
-			return nil
+			return startTask(cmd, args[0], plain, yes)
 		},
 	}
 	cmd.Flags().BoolVar(&plain, "no-tui", false, "print the task and exit")
 	yesFlag(cmd, &yes)
 	return cmd
+}
+
+func startTask(cmd *cobra.Command, id string, plain, yes bool) error {
+	var l *lab.Lab
+	var t *task.Task
+	// The lock ends before the view opens, so "check" can run next to it.
+	err := withLab(func(ctx context.Context, lb *lab.Lab, _ []string) error {
+		l = lb
+		var err error
+		if t, err = l.Task(id); err != nil {
+			return err
+		}
+		if err := confirmReplace(l, yes); err != nil {
+			return err
+		}
+		return live(ctx, l, "Starting "+t.ID, false, func(ctx context.Context) error {
+			return l.Start(ctx, t)
+		})
+	})(cmd, nil)
+	if err != nil {
+		return err
+	}
+	if !plain && interactive() {
+		return showView(cmd.Context(), l)
+	}
+	fmt.Println()
+	printStyled(tui.Statement(t, style(), width()))
+	return nil
 }
 
 func viewCmd() *cobra.Command {
@@ -570,7 +640,9 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 		switch cmd.Name() {
 		case "list", "start", "view", "check", "solution", "up", "version":
 		default:
-			return
+			if cmd.Annotations[examKey] == "" {
+				return
+			}
 		}
 		if err != nil || os.Getenv("SEATRIALS_NO_UPDATE_CHECK") != "" || !term.IsTerminal(os.Stderr.Fd()) {
 			return

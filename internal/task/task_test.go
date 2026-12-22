@@ -114,6 +114,10 @@ func TestSeveralExams(t *testing.T) {
 	if s := strings.Join(got, " "); s != "one/b one/c two/a" {
 		t.Errorf("the order is %s", s)
 	}
+	exams, err := task.Exams(folder("two/a", "one/c"))
+	if err != nil || len(exams) != 2 || exams[0].ID != "one" || exams[1].ID != "two" {
+		t.Errorf("got %v, %v, want the exams one and two", exams, err)
+	}
 	some, err := task.Of(all, "two")
 	if err != nil || len(some) != 1 || some[0].ID != "a" {
 		t.Errorf("got %v, %v, want only the task a", some, err)
