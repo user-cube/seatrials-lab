@@ -374,28 +374,99 @@ func upCmd() *cobra.Command {
 }
 
 func resetCmd() *cobra.Command {
-	var yes bool
+	var yes, results bool
 	cmd := &cobra.Command{
-		Use: "reset", Short: "Replace the lab with a clean one and leave the current task", Args: cobra.NoArgs,
-		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
-			if err := confirmReplace(l, yes); err != nil {
-				return err
+		Use: "reset", Short: "Replace the lab with a clean one, or delete your results with --progress",
+		Long: "Replace the lab with a clean one and leave the current task. Your best results stay.\n\n" +
+			"With --progress, delete your best results instead, of every task or only of one. The lab stays as it is.",
+		Example: "  seatrials reset\n  seatrials reset --progress\n  seatrials reset --progress node-not-ready",
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 && !results {
+				return errors.New("a task needs --progress: \"seatrials reset --progress <task>\"")
 			}
-			st, err := l.Store.Load()
-			if err != nil {
-				return err
+			if len(args) > 1 {
+				return errors.New("give only one task")
 			}
-			kind := st.Lab
-			if kind == "" {
-				kind = task.LabCluster
-			}
-			return live(ctx, l, "Cleaning the lab", false, func(ctx context.Context) error {
-				return l.Fresh(ctx, kind)
-			})
-		}),
+			return nil
+		},
 	}
+	cleanLab := withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+		if err := confirmReplace(l, yes); err != nil {
+			return err
+		}
+		st, err := l.Store.Load()
+		if err != nil {
+			return err
+		}
+		kind := st.Lab
+		if kind == "" {
+			kind = task.LabCluster
+		}
+		err = live(ctx, l, "Cleaning the lab", false, func(ctx context.Context) error {
+			return l.Fresh(ctx, kind)
+		})
+		if err == nil && len(st.Best) > 0 {
+			fmt.Fprintln(os.Stderr, "Your best results stay. To delete them: seatrials reset --progress")
+		}
+		return err
+	})
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if results {
+			return resetProgress(args, yes)
+		}
+		return cleanLab(cmd, args)
+	}
+	cmd.Flags().BoolVar(&results, "progress", false, "delete your best results, and keep the lab")
 	yesFlag(cmd, &yes)
 	return cmd
+}
+
+// resetProgress deletes the best results, of every task or only of one. It
+// needs no VMs, so it does not need Lima either.
+func resetProgress(args []string, yes bool) error {
+	l, err := newLab()
+	if err != nil {
+		return err
+	}
+	unlock, err := l.Store.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, err := l.Store.Load()
+	if err != nil {
+		return err
+	}
+	question := fmt.Sprintf("Delete all your best results (%d)? You can not get them back.", len(st.Best))
+	if len(args) == 1 {
+		// A result can be from a task that this version no longer has.
+		if _, ok := st.Best[args[0]]; !ok {
+			if _, err := l.Task(args[0]); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "There is no result for %q.\n", args[0])
+			return nil
+		}
+		question = fmt.Sprintf("Delete your best result of %q? You can not get it back.", args[0])
+	} else if len(st.Best) == 0 {
+		fmt.Fprintln(os.Stderr, "There are no results to delete.")
+		return nil
+	}
+	if !yes {
+		if err := confirm(question); err != nil {
+			return err
+		}
+	}
+	if len(args) == 1 {
+		delete(st.Best, args[0])
+	} else {
+		st.Best = nil
+	}
+	if err := l.Store.Save(st); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Deleted. The lab stays as it is.")
+	return nil
 }
 
 func downCmd() *cobra.Command {
