@@ -2,6 +2,7 @@ title: Schedule Pods on a dedicated node
 domain: Workloads and Scheduling
 minutes: 10
 lab: cluster
+topics: [pod-scheduling]
 
 statement: |
   The Deployment `report` in the namespace `batch` has 2 Pods, and both are

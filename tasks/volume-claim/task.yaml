@@ -2,6 +2,7 @@ title: Give a Pod a persistent volume
 domain: Storage
 minutes: 12
 lab: cluster
+topics: [persistent-volume-claims, volumes-and-access-modes]
 
 statement: |
   The PersistentVolume `site-pv` keeps the files of a website, in the folder

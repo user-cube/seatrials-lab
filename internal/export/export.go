@@ -28,12 +28,13 @@ type domain struct {
 }
 
 type entry struct {
-	ID      string  `json:"id"`
-	Title   string  `json:"title"`
-	Domain  string  `json:"domain"`
-	Minutes int     `json:"minutes"`
-	Points  int     `json:"points"`
-	Checks  []check `json:"checks"`
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Domain  string   `json:"domain"`
+	Topics  []string `json:"topics"`
+	Minutes int      `json:"minutes"`
+	Points  int      `json:"points"`
+	Checks  []check  `json:"checks"`
 	// Statement and Solution are HTML.
 	Statement string `json:"statement"`
 	Solution  string `json:"solution"`
@@ -51,7 +52,7 @@ func Write(w io.Writer, all []*task.Task) error {
 		if n := len(out.Domains); n == 0 || out.Domains[n-1].Name != t.Domain {
 			out.Domains = append(out.Domains, domain{t.Domain, task.Domains[t.Domain]})
 		}
-		e := entry{ID: t.ID, Title: t.Title, Domain: t.Domain, Minutes: t.Minutes, Points: t.Points()}
+		e := entry{ID: t.ID, Title: t.Title, Domain: t.Domain, Topics: t.Topics, Minutes: t.Minutes, Points: t.Points()}
 		for _, c := range t.Checks {
 			e.Checks = append(e.Checks, check{c.Name, c.Points})
 		}

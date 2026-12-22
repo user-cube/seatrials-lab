@@ -2,6 +2,7 @@ title: Give an application its configuration
 domain: Workloads and Scheduling
 minutes: 10
 lab: cluster
+topics: [app-configuration]
 
 statement: |
   The Deployment `api` in the namespace `shop` needs its configuration.

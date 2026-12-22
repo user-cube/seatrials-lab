@@ -53,6 +53,7 @@ title: A
 domain: Storage
 minutes: 5
 lab: cluster
+topics: [storage]
 statement: Do it
 solution: [{nodes: [n1], script: fix.sh}]
 checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
@@ -65,6 +66,7 @@ checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 		"unknown node":   {"nodes: [n1]", "nodes: [n2]", "unknown node"},
 		"missing script": {"fix.sh", "none.sh", "none.sh"},
 		"no points":      {"points: 1", "points: 0", "needs a name"},
+		"no topics":      {"topics: [storage]", "topics: []", "topic"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

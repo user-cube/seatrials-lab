@@ -2,6 +2,7 @@ title: Install a cluster with kubeadm
 domain: Cluster Architecture, Installation and Configuration
 minutes: 30
 lab: empty
+topics: [prepare-the-nodes, clusters-with-kubeadm]
 
 statement: |
   You have two Ubuntu nodes with nothing installed: `cka-cp` and `cka-w1`.

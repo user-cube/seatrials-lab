@@ -2,6 +2,7 @@ title: Repair a control plane that does not work
 domain: Troubleshooting
 minutes: 15
 lab: cluster
+topics: [control-plane-problems]
 
 statement: |
   Someone changed the control plane on `cka-cp`. Now `kubectl` can not connect
