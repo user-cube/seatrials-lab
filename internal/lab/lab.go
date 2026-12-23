@@ -36,7 +36,7 @@ const (
 )
 
 const (
-	controlPlane = "cka-cp"
+	controlPlane = "lab-cp"
 	apiServer    = "https://127.0.0.1:16443"
 	contextName  = "seatrials"
 	clusterTask  = "kubeadm-install"
@@ -44,9 +44,13 @@ const (
 )
 
 // Nodes are the names of the lab VMs.
-var Nodes = []string{controlPlane, "cka-w1"}
+var Nodes = []string{controlPlane, "lab-w1"}
 
-var addresses = map[string]string{controlPlane: "10.110.0.11", "cka-w1": "10.110.0.12"}
+var addresses = map[string]string{controlPlane: "10.110.0.11", "lab-w1": "10.110.0.12"}
+
+// oldNodes are the names that the VMs had up to version 1.15. A new lab
+// replaces the VMs that still have them.
+var oldNodes = []string{"cka-cp", "cka-w1"}
 
 //go:embed node.yaml
 var nodeTemplate []byte
@@ -152,11 +156,8 @@ func (l *Lab) freshSteps(ctx context.Context, kind string) ([]progress.Step, err
 		return nil, err
 	}
 	var steps []progress.Step
-	for _, n := range Nodes {
-		if statuses[n] != "" {
-			steps = append(steps, stepRemove)
-			break
-		}
+	if len(replaced(statuses)) > 0 {
+		steps = append(steps, stepRemove)
 	}
 	saved, err := l.baseReady(ctx, kind)
 	if err != nil {
@@ -289,6 +290,29 @@ func (l *Lab) fresh(ctx context.Context, kind string, extra ...progress.Step) er
 	return l.SyncKubeconfig(ctx)
 }
 
+// replaced are the VMs that a new lab takes the place of: the ones of the
+// current lab, and every one with an old name.
+func replaced(statuses map[string]string) []string {
+	var names []string
+	for n := range statuses {
+		if slices.Contains(Nodes, n) || slices.ContainsFunc(oldNodes, func(old string) bool { return strings.HasSuffix(n, old) }) {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// Whole is true when the VMs of the lab exist, running or not.
+func (l *Lab) Whole(ctx context.Context) (bool, error) {
+	statuses, err := l.Lima.Statuses(ctx)
+	for _, n := range Nodes {
+		if statuses[n] == "" {
+			return false, err
+		}
+	}
+	return true, err
+}
+
 // clear deletes the lab VMs. The base VMs stay.
 func (l *Lab) clear(ctx context.Context) error {
 	st, err := l.Store.Load()
@@ -299,7 +323,11 @@ func (l *Lab) clear(ctx context.Context) error {
 	if err := l.Store.Save(st); err != nil {
 		return err
 	}
-	return l.deleteVMs(ctx, Nodes)
+	statuses, err := l.Lima.Statuses(ctx)
+	if err != nil {
+		return err
+	}
+	return l.deleteVMs(ctx, replaced(statuses))
 }
 
 func (l *Lab) setLab(kind string) error {
@@ -710,12 +738,13 @@ func (l *Lab) Down(ctx context.Context) error {
 		return err
 	}
 	l.begin(stepStop.ID)
-	err = each(Nodes, func(n string) error {
-		if statuses[n] != "Running" {
-			return nil
+	var running []string
+	for n, status := range statuses {
+		if status == "Running" {
+			running = append(running, n)
 		}
-		return l.Lima.Stop(ctx, n)
-	})
+	}
+	err = each(running, func(n string) error { return l.Lima.Stop(ctx, n) })
 	if err != nil {
 		return err
 	}

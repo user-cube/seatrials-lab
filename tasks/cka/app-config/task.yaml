@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -30,17 +30,17 @@ statement: |
   - `api` has 2 Pods ready
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Secret api-secret has the token
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: token s3a-trials-42
     run: |
       t=$(kubectl get secret api-secret -n shop -o jsonpath='{.data.token}' 2>/dev/null | base64 -d)
@@ -48,7 +48,7 @@ checks:
       [ "$t" = s3a-trials-42 ]
   - name: The Pods have MODE from the ConfigMap
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: MODE=production, 2 Pods ready
     run: |
       ready=$(kubectl get deployment api -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
@@ -57,7 +57,7 @@ checks:
       [ "$mode" = production ] && [ "$ready" = 2 ]
   - name: The Pods have the token in /etc/api/token
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: s3a-trials-42
     run: |
       t=$(kubectl exec -n shop deploy/api -- cat /etc/api/token 2>/dev/null)

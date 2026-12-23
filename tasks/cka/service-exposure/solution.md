@@ -2,7 +2,7 @@
 
 The Service `web` has two faults: its selector matches no Pod, and it sends traffic to a port where nothing listens.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the endpoints
 

@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -27,17 +27,17 @@ statement: |
   - Keep the other values of the release
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The release portal uses the version 6.17.0 of the chart
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: podinfo-6.17.0, deployed
     run: |
       release=$(helm list -n web -o json 2>/dev/null | jq -r '.[] | select(.name == "portal") | "\(.chart), \(.status)"')
@@ -45,7 +45,7 @@ checks:
       [ "$release" = 'podinfo-6.17.0, deployed' ]
   - name: The release has 2 replicas and keeps its other values
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: replicaCount 2, the message and the color of before
     run: |
       values=$(helm get values portal -n web -o json 2>/dev/null) || { echo 'no release'; exit 1; }
@@ -55,7 +55,7 @@ checks:
       [ "$replicas" = 2 ] && [ "$kept" = 'the message and the color of before' ]
   - name: The new version runs with 2 Pods
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 2 Pods ready with podinfo 6.17.0
     run: |
       read -r image ready updated < <(kubectl get deployment portal-podinfo -n web -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas} {.status.updatedReplicas}')

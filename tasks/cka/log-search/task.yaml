@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -22,23 +22,23 @@ statement: |
   The Pod `payments` in the namespace `bank` has two containers, `app` and
   `proxy`. It runs now, but `app` stopped once with an error.
 
-  - Write the line with `FATAL` that `app` printed before it stopped in `/opt/fatal.txt` on `cka-cp`
-  - Write every line with `ERROR` from the logs of `proxy` in `/opt/errors.txt` on `cka-cp`
+  - Write the line with `FATAL` that `app` printed before it stopped in `/opt/fatal.txt` on `lab-cp`
+  - Write every line with `ERROR` from the logs of `proxy` in `/opt/errors.txt` on `lab-cp`
 
   Write the lines as they are in the logs. Do not change or delete the Pod.
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: /opt/fatal.txt has the line that app printed before it stopped
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: the right line
     run: |
       want=$(kubectl logs payments -n bank -c app --previous 2>/dev/null | grep FATAL)
@@ -48,7 +48,7 @@ checks:
       if [ "$got" = "$want" ]; then echo 'the right line'; elif [ -z "$got" ]; then echo 'the file is empty'; exit 1; else echo "other content, with $(grep -c . /opt/fatal.txt) lines"; exit 1; fi
   - name: /opt/errors.txt has every ERROR line of proxy
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: every ERROR line, and nothing else
     run: |
       want=$(kubectl logs payments -n bank -c proxy 2>/dev/null | grep ERROR)

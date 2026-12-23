@@ -2,7 +2,7 @@
 
 `kubectl logs` shows what a container writes to its standard output and standard error. With more than one container, say which one. After a restart, it shows only the new container, unless you ask for the previous one.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the Pod
 

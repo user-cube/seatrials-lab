@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -31,32 +31,32 @@ statement: |
 
   ## Good to know
 
-  - The nodes are `cka-cp` (`10.110.0.11`) and `cka-w1` (`10.110.0.12`)
+  - The nodes are `lab-cp` (`10.110.0.11`) and `lab-w1` (`10.110.0.12`)
   - `curl` is installed on the nodes
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Service web answers inside the cluster
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: the page of the web Pods
     run: |
       page=$(kubectl exec -n shop deploy/client -- wget -qO- -T 3 http://web 2>/dev/null)
       if echo "$page" | grep -q 'Welcome to nginx'; then echo 'the page of the web Pods'; else echo 'no answer'; exit 1; fi
   - name: web-public answers on port 30080 of every node
     points: 4
-    node: cka-cp
-    expected: cka-cp answers, cka-w1 answers
+    node: lab-cp
+    expected: lab-cp answers, lab-w1 answers
     run: |
       ok=0; found=()
-      for n in cka-cp=10.110.0.11 cka-w1=10.110.0.12; do
+      for n in lab-cp=10.110.0.11 lab-w1=10.110.0.12; do
         if curl -s --max-time 3 "http://${n#*=}:30080" | grep -q 'Welcome to nginx'; then found+=("${n%=*} answers"); else found+=("${n%=*} does not answer"); ok=1; fi
       done
       echo "${found[0]}, ${found[1]}"

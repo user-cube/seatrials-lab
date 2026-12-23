@@ -2,7 +2,7 @@
 
 There are two problems: CoreDNS has no Pods, and its configuration answers for the wrong domain.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at CoreDNS
 

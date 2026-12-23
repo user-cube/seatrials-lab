@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -38,17 +38,17 @@ statement: |
   - Test from inside a Pod: `kubectl exec -n shop deploy/api -- wget -qO- -T 2 db`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Pods of api reach db, and the Pods of web do not
     points: 5
-    node: cka-cp
+    node: lab-cp
     expected: api to db open, web to db blocked
     run: |
       reach() { kubectl exec -n "$1" deploy/"$2" -- wget -qO /dev/null -T 2 http://db.shop >/dev/null 2>&1 && echo open || echo blocked; }
@@ -57,7 +57,7 @@ checks:
       [ "$api" = open ] && [ "$web" = blocked ]
   - name: The namespace monitoring reaches db, and other namespaces do not
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: monitoring to db open, other to db blocked
     run: |
       reach() { kubectl exec -n "$1" deploy/"$2" -- wget -qO /dev/null -T 2 http://db.shop >/dev/null 2>&1 && echo open || echo blocked; }

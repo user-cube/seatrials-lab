@@ -7,10 +7,10 @@ topics: [resource-usage, container-logs]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -19,34 +19,34 @@ statement: |
   `kubectl top nodes` fails with `Metrics API not available`.
 
   Repair the metrics-server. Then find the Pod in the namespace `batch` that uses
-  the most CPU, and write its name in the file `/opt/top-pod.txt` on `cka-cp`.
+  the most CPU, and write its name in the file `/opt/top-pod.txt` on `lab-cp`.
 
   ## Requirements
 
   - `kubectl top nodes` shows both nodes
   - The metrics-server keeps running in `kube-system`, as the Deployment `metrics-server`
-  - `/opt/top-pod.txt` on `cka-cp` has only the name of the Pod, such as `report-1`
+  - `/opt/top-pod.txt` on `lab-cp` has only the name of the Pod, such as `report-1`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: kubectl top nodes shows both nodes
     points: 4
-    node: cka-cp
-    expected: cka-cp, cka-w1
+    node: lab-cp
+    expected: lab-cp, lab-w1
     run: |
       nodes=$(kubectl top nodes --no-headers 2>/dev/null | awk '{print $1}' | sort | paste -sd, - | sed 's/,/, /')
       echo "${nodes:-the Metrics API does not answer}"
-      [ "$nodes" = 'cka-cp, cka-w1' ]
+      [ "$nodes" = 'lab-cp, lab-w1' ]
   - name: The metrics-server runs as the Deployment metrics-server
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 1 of 1 Pods ready
     run: |
       ready=$(kubectl get deployment metrics-server -n kube-system -o jsonpath='{.status.readyReplicas}') || exit 1
@@ -54,7 +54,7 @@ checks:
       [ "$ready" = 1 ]
   - name: /opt/top-pod.txt names the Pod that uses the most CPU
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: the name of the busiest Pod
     run: |
       top=$(kubectl top pods -n batch --no-headers --sort-by=cpu 2>/dev/null | awk 'NR==1 {print $1}')

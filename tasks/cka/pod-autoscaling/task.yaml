@@ -7,10 +7,10 @@ topics: [autoscaling]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -26,17 +26,17 @@ statement: |
   Then wait about 30 seconds, until it has read the use of the Pods.
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The HorizontalPodAutoscaler has the right limits and target
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: Deployment web, 2 to 6 replicas, cpu 60%
     run: |
       hpa=$(kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null) || { echo 'no HorizontalPodAutoscaler web'; exit 1; }
@@ -46,7 +46,7 @@ checks:
       [ "$found" = 'Deployment web, 2 to 6 replicas, cpu 60%' ]
   - name: It waits 60 seconds before it removes replicas
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 60 seconds
     run: |
       hpa=$(kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null) || { echo 'no HorizontalPodAutoscaler web'; exit 1; }
@@ -55,7 +55,7 @@ checks:
       [ "$found" = '60 seconds' ]
   - name: It reads the use of the Pods and scales the Deployment
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: reads the metrics, at least 2 Pods ready
     run: |
       if kubectl get hpa.v2.autoscaling web -n front -o json 2>/dev/null | jq -e 'any(.status.conditions[]?; .type == "ScalingActive" and .status == "True")' >/dev/null; then metrics='reads the metrics'; else metrics='does not read the metrics yet'; fi

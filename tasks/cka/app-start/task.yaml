@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -31,17 +31,17 @@ statement: |
   - The Deployment `worker` has 1 Pod ready, with a memory limit of at most `128Mi`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Deployment api has 2 Pods ready
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 Pods ready
     run: |
       ready=$(kubectl get deployment api -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
@@ -49,7 +49,7 @@ checks:
       [ "$ready" = 2 ]
   - name: api gets DB_HOST, and its Deployment did not change
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: DB_HOST=db.shop.svc, Deployment unchanged
     run: |
       host=$(kubectl exec -n shop deploy/api -- printenv DB_HOST 2>/dev/null)
@@ -59,7 +59,7 @@ checks:
       [ "$host" = db.shop.svc ] && [ "$gen" = 1 ]
   - name: The Deployment worker has 1 Pod ready
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: 1 of 1 Pods ready
     run: |
       ready=$(kubectl get deployment worker -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
@@ -67,7 +67,7 @@ checks:
       [ "$ready" = 1 ]
   - name: worker has a new memory limit of at most 128Mi
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: a limit above 32Mi, and of 128Mi or less
     run: |
       limit=$(kubectl get deployment worker -n shop -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}') || exit 1

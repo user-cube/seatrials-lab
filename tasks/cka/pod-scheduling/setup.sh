@@ -1,8 +1,8 @@
 #!/bin/bash
-# cka-w1 is reserved with a taint, and the Deployment has no toleration and asks for too much CPU.
+# lab-w1 is reserved with a taint, and the Deployment has no toleration and asks for too much CPU.
 set -euo pipefail
-kubectl label node cka-w1 workload=reports
-kubectl taint node cka-w1 dedicated=reports:NoSchedule
+kubectl label node lab-w1 workload=reports
+kubectl taint node lab-w1 dedicated=reports:NoSchedule
 kubectl create namespace batch
 kubectl apply -f - <<'EOF'
 apiVersion: apps/v1

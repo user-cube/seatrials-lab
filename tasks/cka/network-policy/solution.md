@@ -2,7 +2,7 @@
 
 `default-deny` chooses every Pod in `shop` and allows no incoming traffic. Policies only allow, and they add up, so a second policy can open a way to `db` without touching the first one.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at what is there
 

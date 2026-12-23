@@ -2,7 +2,7 @@
 
 An overlay is a directory with its own `kustomization.yaml`. It takes the base as a resource and says only what is different.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the base
 

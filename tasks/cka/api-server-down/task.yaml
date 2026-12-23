@@ -7,15 +7,15 @@ topics: [control-plane-problems]
 statement: |
   ## Node
 
-  Work on `cka-cp`. You can use `sudo` without a password.
+  Work on `lab-cp`. You can use `sudo` without a password.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
 
-  Someone changed the control plane on `cka-cp`. Now `kubectl` can not connect
+  Someone changed the control plane on `lab-cp`. Now `kubectl` can not connect
   to the cluster. Before that, the new Deployment `web` in the namespace `shop`
   was already stuck: its Pods did not start.
 
@@ -28,19 +28,19 @@ statement: |
   - The Deployment `web` has 2 Pods ready, without changes to the Deployment
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: scheduler.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: api-server.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The API server answers
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: ok
     run: |
       s=$(kubectl get --raw /readyz 2>&1 | tail -1)
@@ -48,7 +48,7 @@ checks:
       [ "$s" = ok ]
   - name: Every control plane component is ready
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 4 of 4 components ready
     run: |
       s=$(kubectl get pods -n kube-system -l tier=control-plane -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].ready}{"\n"}{end}') || exit 1
@@ -57,7 +57,7 @@ checks:
       [ "$ready" = 4 ]
   - name: The Deployment web has 2 Pods ready
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 Pods ready
     run: |
       ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1

@@ -1,8 +1,8 @@
 # Schedule Pods on a dedicated node
 
-There are two problems: the Pods do not tolerate the taint of `cka-w1`, and each one asks for more CPU than a node has.
+There are two problems: the Pods do not tolerate the taint of `lab-w1`, and each one asks for more CPU than a node has.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Read the events
 
@@ -18,13 +18,13 @@ The event `FailedScheduling` lists why each node was refused: `untolerated taint
 ## 2. Look at the node
 
 ```bash
-kubectl describe node cka-w1 | grep -A3 -E 'Taints|Labels'
-kubectl get node cka-w1 -o jsonpath='{.status.allocatable.cpu}'
+kubectl describe node lab-w1 | grep -A3 -E 'Taints|Labels'
+kubectl get node lab-w1 -o jsonpath='{.status.allocatable.cpu}'
 ```
 
-`cka-w1` has the taint `dedicated=reports:NoSchedule` and the label `workload=reports`. It has 2 CPUs, and the Pods request 4.
+`lab-w1` has the taint `dedicated=reports:NoSchedule` and the label `workload=reports`. It has 2 CPUs, and the Pods request 4.
 
-The `nodeSelector` already sends the Pods to `cka-w1`. A toleration only lets them in. Both are needed to keep them there and nowhere else.
+The `nodeSelector` already sends the Pods to `lab-w1`. A toleration only lets them in. Both are needed to keep them there and nowhere else.
 
 ## 3. Change the Deployment
 
@@ -60,7 +60,7 @@ spec:
 kubectl get pods -n batch -o wide
 ```
 
-Both Pods are `Running` on `cka-w1`.
+Both Pods are `Running` on `lab-w1`.
 
 ## Read more
 

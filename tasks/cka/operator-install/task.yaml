@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -30,17 +30,17 @@ statement: |
   yourself.
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The operator runs, and the cluster knows its type
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: type Website, operator ready
     run: |
       if kubectl get crd websites.web.example.com -o json 2>/dev/null | jq -e 'any(.status.conditions[]?; .type == "Established" and .status == "True")' >/dev/null; then type='type Website'; else type='no type Website'; fi
@@ -50,7 +50,7 @@ checks:
       [ "$type, $operator" = 'type Website, operator ready' ]
   - name: The Website docs has the right settings
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: "3 replicas, title: Team documentation"
     run: |
       found=$(kubectl get websites.web.example.com docs -n sites -o json 2>/dev/null | jq -r '"\(.spec.replicas) replicas, title: \(.spec.page.title)"')
@@ -58,7 +58,7 @@ checks:
       [ "$found" = '3 replicas, title: Team documentation' ]
   - name: The operator made the website
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: "3 Pods ready, page: Team documentation"
     run: |
       deployment=$(kubectl get deployment docs -n sites -o json 2>/dev/null) || { echo 'no Deployment docs in sites'; exit 1; }

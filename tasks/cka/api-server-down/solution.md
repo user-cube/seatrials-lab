@@ -1,10 +1,10 @@
 # Repair a control plane that does not work
 
-There are two problems on `cka-cp`: the API server uses a wrong port for etcd, and the scheduler uses a wrong path for its kubeconfig.
+There are two problems on `lab-cp`: the API server uses a wrong port for etcd, and the scheduler uses a wrong path for its kubeconfig.
 
 The control plane components are static Pods. The kubelet runs them from the files in `/etc/kubernetes/manifests`, so they do not need the API server to start.
 
-Run every command on `cka-cp`, as your own user. `kubectl` is not set up for root: after `sudo -i`, it says `The connection to the server localhost:8080 was refused`. Leave the root shell with `exit`.
+Run every command on `lab-cp`, as your own user. `kubectl` is not set up for root: after `sudo -i`, it says `The connection to the server localhost:8080 was refused`. Leave the root shell with `exit`.
 
 ## 1. Look at the containers
 
@@ -56,10 +56,10 @@ kubectl get pods -n shop
 kubectl get pods -n kube-system
 ```
 
-The Pods are `Pending` and have no events, which means that no scheduler looked at them. `kube-scheduler-cka-cp` is not ready. Read its log:
+The Pods are `Pending` and have no events, which means that no scheduler looked at them. `kube-scheduler-lab-cp` is not ready. Read its log:
 
 ```bash
-kubectl logs -n kube-system kube-scheduler-cka-cp
+kubectl logs -n kube-system kube-scheduler-lab-cp
 ```
 
 The scheduler can not find `/etc/kubernetes/scheduler.yaml`. The file is called `scheduler.conf`. Open the file of the scheduler:

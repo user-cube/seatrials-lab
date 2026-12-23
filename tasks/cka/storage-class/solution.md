@@ -2,7 +2,7 @@
 
 A StorageClass says which provisioner creates the volumes, and how. The default class is only an annotation, so the new class needs it, and the old one must lose it.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the classes
 

@@ -1,6 +1,6 @@
 # Restore etcd from a snapshot
 
-Do every step on `cka-cp`. Only the last command of step 4 also runs on `cka-w1`.
+Do every step on `lab-cp`. Only the last command of step 4 also runs on `lab-w1`.
 
 ## 1. Find how etcd runs
 
@@ -49,7 +49,7 @@ A restore takes the cluster back in time. The last two options make every client
 
 ## 4. Start etcd with the new folder
 
-Still on `cka-cp`, edit the file of etcd:
+Still on `lab-cp`, edit the file of etcd:
 
 ```bash
 sudo vim /root/manifests/etcd.yaml
@@ -66,13 +66,13 @@ Near the end, find the volume `etcd-data`, and change only its `path`, from `/va
 
 Do not change `--data-dir` or `mountPath`: they are the path inside the container.
 
-Put the files back, also on `cka-cp`:
+Put the files back, also on `lab-cp`:
 
 ```bash
 sudo sh -c 'mv /root/manifests/*.yaml /etc/kubernetes/manifests/'
 ```
 
-Then restart the kubelet on `cka-cp`, and also on `cka-w1`, so both run the Pods of the backup again:
+Then restart the kubelet on `lab-cp`, and also on `lab-w1`, so both run the Pods of the backup again:
 
 ```bash
 sudo systemctl restart kubelet
@@ -80,7 +80,7 @@ sudo systemctl restart kubelet
 
 ## 5. Confirm
 
-On `cka-cp`, `kubectl` answers again in about 1 minute:
+On `lab-cp`, `kubectl` answers again in about 1 minute:
 
 ```bash
 kubectl get all,configmap -n shop

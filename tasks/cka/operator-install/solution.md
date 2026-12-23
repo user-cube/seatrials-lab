@@ -2,7 +2,7 @@
 
 A CustomResourceDefinition (CRD) adds a type to the API. An operator is a controller, in a normal Deployment, that does the work for the objects of that type.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the manifests
 

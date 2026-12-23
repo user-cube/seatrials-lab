@@ -22,7 +22,7 @@ portForwards:
   proto: any
   guestPortRange: [1, 65535]
   ignore: true
-param: {node: cka-cp, ip: 10.110.0.11}
+param: {node: lab-cp, ip: 10.110.0.11}
 provision:
 - mode: system
   script: |
@@ -41,7 +41,7 @@ provision:
     EOF
     chmod 600 /etc/netplan/90-seatrials.yaml
     netplan apply
-    printf '10.110.0.11 cka-cp\n10.110.0.12 cka-w1\n' >> /etc/hosts
+    printf '10.110.0.11 lab-cp\n10.110.0.12 lab-w1\n' >> /etc/hosts
     # The shell of the exam hosts: the alias k with Bash completion, yq, and no messages at login.
     apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -yq bash-completion
@@ -62,5 +62,10 @@ provision:
     fi
     EOF
     echo '[ -f /etc/bash.seatrials ] && . /etc/bash.seatrials' >> /etc/bash.bashrc
+    # The prompt shows the time and the node, such as [10:42:07] user@lab-cp ~ $. It goes at the end of each .bashrc,
+    # which sets its own.
+    for f in /etc/skel/.bashrc /root/.bashrc "{{.Home}}/.bashrc"; do
+      echo 'PS1="[\t] \u@\h \w \\$ "' >> "$f"
+    done
     chmod -x /etc/update-motd.d/*
     touch /etc/seatrials-node

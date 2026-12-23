@@ -7,10 +7,10 @@ topics: [self-healing, pod-scheduling]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -26,17 +26,17 @@ statement: |
   `nginx` serves the files of `/usr/share/nginx/html`.
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The PriorityClass node-agent has the right value
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: value 100000, not the default
     run: |
       class=$(kubectl get priorityclass node-agent -o json 2>/dev/null) || { echo 'no PriorityClass node-agent'; exit 1; }
@@ -45,8 +45,8 @@ checks:
       [ "$found" = 'value 100000, not the default' ]
   - name: The DaemonSet runs on both nodes, with this priority
     points: 4
-    node: cka-cp
-    expected: "ready with priority 100000 on: cka-cp, cka-w1"
+    node: lab-cp
+    expected: "ready with priority 100000 on: lab-cp, lab-w1"
     run: |
       kubectl get daemonset agent -n monitoring >/dev/null 2>&1 || { echo 'no DaemonSet agent'; exit 1; }
       nodes=$(kubectl get pods -n monitoring -o json | jq -r '[.items[]
@@ -55,10 +55,10 @@ checks:
         | select(any(.spec.containers[]; .name == "agent" and (.image | test("(^|/)nginx:alpine$"))))
         | select(any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .spec.nodeName] | unique | join(", ")')
       echo "ready with priority 100000 on: ${nodes:-no node}"
-      [ "$nodes" = 'cka-cp, cka-w1' ]
+      [ "$nodes" = 'lab-cp, lab-w1' ]
   - name: An init container writes the page that each Pod serves
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: "init container busybox:1.37, pages: agent ready, agent ready"
     run: |
       kubectl get daemonset agent -n monitoring >/dev/null 2>&1 || { echo 'no DaemonSet agent'; exit 1; }

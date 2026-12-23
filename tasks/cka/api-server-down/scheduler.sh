@@ -7,7 +7,7 @@ new=$(sed 's#--kubeconfig=/etc/kubernetes/scheduler.conf#--kubeconfig=/etc/kuber
 grep -q -- '--kubeconfig=/etc/kubernetes/scheduler.yaml' <<< "$new"
 echo "$new" > $file
 broken() {
-  s=$(kubectl get pod kube-scheduler-cka-cp -n kube-system -o jsonpath='{.spec.containers[0].command} {.status.containerStatuses[0].ready}')
+  s=$(kubectl get pod kube-scheduler-lab-cp -n kube-system -o jsonpath='{.spec.containers[0].command} {.status.containerStatuses[0].ready}')
   [[ $s == *scheduler.yaml*false ]]
 }
 for _ in $(seq 60); do

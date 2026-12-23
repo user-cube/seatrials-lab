@@ -450,7 +450,12 @@ func upCmd() *cobra.Command {
 			} else if st.Task != nil {
 				kind = st.Lab
 			}
-			if st.Lab != kind {
+			// Without its VMs, the lab starts again from nothing.
+			whole, err := l.Whole(ctx)
+			if err != nil {
+				return err
+			}
+			if st.Lab != kind || !whole {
 				if err := confirmReplace(l, yes); err != nil {
 					return err
 				}

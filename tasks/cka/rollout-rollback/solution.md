@@ -2,7 +2,7 @@
 
 The update asked for an image that does not exist. The new Pod can not start, so the rollout stops, and the old Pods keep running.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the rollout
 

@@ -2,7 +2,7 @@
 
 An Ingress sends the hosts and paths of HTTP requests to Services. It does nothing by itself: the controller of its IngressClass does the work.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at what exists
 

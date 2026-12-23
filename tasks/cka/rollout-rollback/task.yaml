@@ -11,10 +11,10 @@ also:
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -29,17 +29,17 @@ statement: |
   - Do not delete the Deployment
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: web runs the previous image with 3 Pods up to date
     points: 5
-    node: cka-cp
+    node: lab-cp
     expected: nginx:stable-alpine, 3 up to date, 3 ready
     run: |
       image=$(kubectl get deployment web -n shop -o jsonpath='{.spec.template.spec.containers[0].image}') || exit 1
@@ -50,7 +50,7 @@ checks:
       [ "$image" = nginx:stable-alpine ] && [ "$up" = 3 ] && [ "$ready" = 3 ] && [ "$all" = 3 ]
   - name: Updates keep 3 Pods ready
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: maxUnavailable 0, maxSurge 1
     run: |
       u=$(kubectl get deployment web -n shop -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}') || exit 1

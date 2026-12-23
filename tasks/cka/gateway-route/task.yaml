@@ -7,10 +7,10 @@ topics: [gateways-and-ingress]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -22,24 +22,24 @@ statement: |
   - Create an HTTPRoute called `shop` in `shop`, for the host `shop.example.com`
   - Send the paths that start with `/api` to the Service `api`, and all others to `store`
 
-  The controller answers on port `30080` of the nodes, so you can test it on `cka-cp`:
+  The controller answers on port `30080` of the nodes, so you can test it on `lab-cp`:
 
   ```bash
   curl -H 'Host: shop.example.com' http://localhost:30080/
   ```
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Gateway web is ready and has the route
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: class traefik, HTTP on port 80, programmed, route accepted
     run: |
       gateway=$(kubectl get gateway web -n shop -o json 2>/dev/null) || { echo 'no Gateway web'; exit 1; }
@@ -52,7 +52,7 @@ checks:
       [ "$found" = 'class traefik, HTTP on port 80, programmed, route accepted' ]
   - name: shop.example.com sends each path to its Service
     points: 5
-    node: cka-cp
+    node: lab-cp
     expected: "/: store, /cart: store, /api: api, /api/items: api, other host: nothing"
     run: |
       get() { curl -s --max-time 3 -H "Host: $1" "http://10.110.0.11:30080$2" | grep -oxE 'store|api' || echo nothing; }

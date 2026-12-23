@@ -2,7 +2,7 @@
 
 A DaemonSet runs one Pod on each node, and adds one when a node joins. It has no `replicas`.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the nodes
 
@@ -10,7 +10,7 @@ Run every command on `cka-cp`.
 kubectl describe nodes | grep -E '^Name:|^Taints:'
 ```
 
-`cka-cp` has the taint `node-role.kubernetes.io/control-plane:NoSchedule`. Without a toleration, the DaemonSet skips it.
+`lab-cp` has the taint `node-role.kubernetes.io/control-plane:NoSchedule`. Without a toleration, the DaemonSet skips it.
 
 ## 2. Create the PriorityClass
 
@@ -75,7 +75,7 @@ kubectl rollout status daemonset/agent -n monitoring
 kubectl get pods -n monitoring -o wide
 ```
 
-There is one Pod on `cka-cp` and one on `cka-w1`. Read the page of each Pod:
+There is one Pod on `lab-cp` and one on `lab-w1`. Read the page of each Pod:
 
 ```bash
 for ip in $(kubectl get pods -n monitoring -o jsonpath='{.items[*].status.podIP}'); do curl "http://$ip/"; done
