@@ -21,7 +21,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [cka-w1]
+              values: [lab-w1]
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

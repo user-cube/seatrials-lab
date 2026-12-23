@@ -2,7 +2,7 @@
 
 A HorizontalPodAutoscaler (HPA) compares the use of the Pods with a target, and changes the replicas of the Deployment.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the application
 

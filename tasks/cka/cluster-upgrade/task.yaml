@@ -7,16 +7,16 @@ topics: [cluster-upgrades]
 statement: |
   ## Nodes
 
-  Work on both nodes. `kubectl` works on `cka-cp`, also as `k`:
+  Work on both nodes. `kubectl` works on `lab-cp`, also as `k`:
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   You also need a shell on the worker. You can use `sudo` without a password:
 
   ```bash
-  seatrials ssh cka-w1
+  seatrials ssh lab-w1
   ```
 
   ## Task
@@ -26,7 +26,7 @@ statement: |
   ## Requirements
 
   - The control plane components run version **1.38** (any patch version)
-  - `kubelet` runs version **1.38** on `cka-cp` and on `cka-w1`
+  - `kubelet` runs version **1.38** on `lab-cp` and on `lab-w1`
   - Drain each node before you upgrade its `kubelet`
   - At the end, both nodes are `Ready` and accept new Pods
   - The Deployment `web` in the namespace `shop` has 2 Pods ready
@@ -38,58 +38,58 @@ statement: |
   `/etc/apt/sources.list.d/kubernetes.list`.
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp, cka-w1]
+  - nodes: [lab-cp, lab-w1]
     script: kubeadm.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: control-plane.sh
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: node-config.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: kubelet.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: swap.sh
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: kubelet.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: finish.sh
 
 checks:
   - name: The control plane components run version 1.38
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: kube-apiserver, kube-controller-manager and kube-scheduler on v1.38.x
     run: |
       s=$(kubectl get pods -n kube-system -l tier=control-plane -o jsonpath='{range .items[*]}{.spec.containers[0].image} {.status.containerStatuses[0].ready}{"\n"}{end}') || exit 1
       s=$(grep -v /etcd: <<< "$s" | sed 's#.*/##' | sort)
       echo "$s" | sed 's/ true$//; s/ false$/ (not ready)/' | paste -sd, - | sed 's/,/, /g'
       [ "$(grep -cE '^kube-(apiserver|controller-manager|scheduler):v1\.38\.[0-9]+ true$' <<< "$s")" = 3 ]
-  - name: cka-cp runs version 1.38 and accepts Pods
+  - name: lab-cp runs version 1.38 and accepts Pods
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: v1.38.x, Ready=True, not cordoned
     run: |
-      s=$(kubectl get node cka-cp -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
-      cordoned=$(kubectl get node cka-cp -o jsonpath='{.spec.unschedulable}')
+      s=$(kubectl get node lab-cp -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      cordoned=$(kubectl get node lab-cp -o jsonpath='{.spec.unschedulable}')
       [ "$cordoned" = true ] && s="$s, cordoned" || s="$s, not cordoned"
       echo "$s"
       [[ $s == v1.38.*", Ready=True, not cordoned" ]]
-  - name: cka-w1 runs version 1.38 and accepts Pods
+  - name: lab-w1 runs version 1.38 and accepts Pods
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: v1.38.x, Ready=True, not cordoned
     run: |
-      s=$(kubectl get node cka-w1 -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
-      cordoned=$(kubectl get node cka-w1 -o jsonpath='{.spec.unschedulable}')
+      s=$(kubectl get node lab-w1 -o jsonpath='{.status.nodeInfo.kubeletVersion}, Ready={.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      cordoned=$(kubectl get node lab-w1 -o jsonpath='{.spec.unschedulable}')
       [ "$cordoned" = true ] && s="$s, cordoned" || s="$s, not cordoned"
       echo "$s"
       [[ $s == v1.38.*", Ready=True, not cordoned" ]]
   - name: The Deployment web runs on the upgraded cluster
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 Pods ready, on a node with v1.38.x
     run: |
       ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1

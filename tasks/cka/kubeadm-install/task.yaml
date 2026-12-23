@@ -11,59 +11,59 @@ statement: |
 
   | Node | Address |
   |---|---|
-  | `cka-cp` | 10.110.0.11 |
-  | `cka-w1` | 10.110.0.12 |
+  | `lab-cp` | 10.110.0.11 |
+  | `lab-w1` | 10.110.0.12 |
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ```bash
-  seatrials ssh cka-w1
+  seatrials ssh lab-w1
   ```
 
   ## Task
 
-  You have two Ubuntu nodes with nothing installed: `cka-cp` and `cka-w1`.
+  You have two Ubuntu nodes with nothing installed: `lab-cp` and `lab-w1`.
   Create a Kubernetes cluster on them with `kubeadm`.
 
   ## Requirements
 
   - Kubernetes version **1.37** on both nodes (any patch version)
   - `containerd` as the container runtime
-  - `cka-cp` is the control plane, and `cka-w1` is a worker
+  - `lab-cp` is the control plane, and `lab-w1` is a worker
   - The API server advertises the address **10.110.0.11**
   - The Pod network uses the range **10.244.0.0/16**
   - A network plugin of your choice, so that both nodes are `Ready` and CoreDNS runs
 
 solution:
-  - nodes: [cka-cp, cka-w1]
+  - nodes: [lab-cp, lab-w1]
     script: prepare.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: init.sh
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: join.sh
 
 checks:
   - name: The control plane is Ready on version 1.37
     points: 3
-    node: cka-cp
-    expected: cka-cp is Ready=True, v1.37.x
+    node: lab-cp
+    expected: lab-cp is Ready=True, v1.37.x
     run: |
-      s=$(kubectl get node cka-cp -o jsonpath='Ready={.status.conditions[?(@.type=="Ready")].status}, {.status.nodeInfo.kubeletVersion}') || exit 1
-      echo "cka-cp is $s"
-      [[ $s == "Ready=True, v1.37."* ]] && kubectl get node cka-cp --show-labels | grep -q node-role.kubernetes.io/control-plane
+      s=$(kubectl get node lab-cp -o jsonpath='Ready={.status.conditions[?(@.type=="Ready")].status}, {.status.nodeInfo.kubeletVersion}') || exit 1
+      echo "lab-cp is $s"
+      [[ $s == "Ready=True, v1.37."* ]] && kubectl get node lab-cp --show-labels | grep -q node-role.kubernetes.io/control-plane
   - name: The worker is Ready on version 1.37
     points: 3
-    node: cka-cp
-    expected: cka-w1 is Ready=True, v1.37.x
+    node: lab-cp
+    expected: lab-w1 is Ready=True, v1.37.x
     run: |
-      s=$(kubectl get node cka-w1 -o jsonpath='Ready={.status.conditions[?(@.type=="Ready")].status}, {.status.nodeInfo.kubeletVersion}') || exit 1
-      echo "cka-w1 is $s"
+      s=$(kubectl get node lab-w1 -o jsonpath='Ready={.status.conditions[?(@.type=="Ready")].status}, {.status.nodeInfo.kubeletVersion}') || exit 1
+      echo "lab-w1 is $s"
       [[ $s == "Ready=True, v1.37."* ]]
   - name: Both nodes use containerd
     points: 1
-    node: cka-cp
+    node: lab-cp
     expected: containerd on 2 nodes
     run: |
       s=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.nodeInfo.containerRuntimeVersion}{"\n"}{end}') || exit 1
@@ -72,7 +72,7 @@ checks:
       [ "$n" = 2 ]
   - name: The API server advertises 10.110.0.11
     points: 1
-    node: cka-cp
+    node: lab-cp
     expected: 10.110.0.11
     run: |
       s=$(kubectl get endpointslice kubernetes -n default -o jsonpath='{.endpoints[*].addresses[*]}') || exit 1
@@ -80,7 +80,7 @@ checks:
       [ "$s" = 10.110.0.11 ]
   - name: The Pod network uses 10.244.0.0/16
     points: 1
-    node: cka-cp
+    node: lab-cp
     expected: CoreDNS has addresses in 10.244.0.0/16
     run: |
       s=$(kubectl get pods -n kube-system -l k8s-app=kube-dns -o jsonpath='{.items[*].status.podIP}') || exit 1
@@ -89,7 +89,7 @@ checks:
       for ip in $s; do [[ $ip == 10.244.* ]] || exit 1; done
   - name: CoreDNS is running
     points: 1
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 replicas ready
     run: |
       s=$(kubectl get deployment coredns -n kube-system -o jsonpath='{.status.readyReplicas}') || exit 1

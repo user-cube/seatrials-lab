@@ -128,7 +128,7 @@ func TestExamGoesBackToATask(t *testing.T) {
 		t.Errorf("the clock did not stop after a minute: %+v", e)
 	}
 	x.ok(x.LeaveTask(t.Context()))
-	x.vms("exam-1-cka-cp Stopped", "exam-1-cka-w1 Stopped")
+	x.vms("exam-1-lab-cp Stopped", "exam-1-lab-w1 Stopped")
 
 	// The second task is right when the user leaves it.
 	x.clean()
@@ -151,8 +151,8 @@ func TestExamGoesBackToATask(t *testing.T) {
 	}
 	x.ok(os.Remove(broken))
 	x.ok(x.OpenTask(t.Context()))
-	x.vms("cka-cp Running", "cka-w1 Running", "exam-2-cka-cp Stopped", "exam-2-cka-w1 Stopped")
-	if text, _ := os.ReadFile(filepath.Join(x.Lima.Home, "cka-cp", "work")); string(text) != "half of the first task" {
+	x.vms("exam-2-lab-cp Stopped", "exam-2-lab-w1 Stopped", "lab-cp Running", "lab-w1 Running")
+	if text, _ := os.ReadFile(filepath.Join(x.Lima.Home, "lab-cp", "work")); string(text) != "half of the first task" {
 		t.Errorf("the work is %q", text)
 	}
 	if e := x.state().Exam; e.Tasks[0].Kept || !e.Waiting {
@@ -179,7 +179,7 @@ func TestExamGoesBackToATask(t *testing.T) {
 	if len(st.Best) != 2 || !st.Best[st.Exam.Tasks[1].ID].Solved() || st.Task != nil {
 		t.Errorf("got the task %v, best %v", st.Task, st.Best)
 	}
-	x.vms("cka-cp Running", "cka-w1 Running")
+	x.vms("lab-cp Running", "lab-w1 Running")
 }
 
 // Every task that is not right starts again at the end.
@@ -195,7 +195,7 @@ func TestExamMarksTheKeptTasks(t *testing.T) {
 	}
 	x.ok(x.EndExam())
 	// The first two reach their state only after the user left them.
-	for _, n := range []string{"exam-1-cka-cp", "exam-1-cka-w1", "exam-2-cka-cp", "exam-2-cka-w1"} {
+	for _, n := range []string{"exam-1-lab-cp", "exam-1-lab-w1", "exam-2-lab-cp", "exam-2-lab-w1"} {
 		x.ok(os.WriteFile(filepath.Join(x.Lima.Home, n, "work"), []byte("right"), 0o644))
 	}
 	for i := 0; x.state().Exam.Running(); i++ {
@@ -207,7 +207,7 @@ func TestExamMarksTheKeptTasks(t *testing.T) {
 	if e := x.state().Exam; e.Tasks[0].Fraction() != 1 || e.Tasks[1].Fraction() != 1 || e.Tasks[2].Fraction() != 0 {
 		t.Errorf("got %+v", e.Tasks)
 	}
-	x.vms("cka-cp Running", "cka-w1 Running")
+	x.vms("lab-cp Running", "lab-w1 Running")
 }
 
 func TestExamOneWay(t *testing.T) {
@@ -220,7 +220,7 @@ func TestExamOneWay(t *testing.T) {
 	if st := x.state(); !st.Exam.Tasks[0].Done || st.Exam.Tasks[0].Fraction() != 1 || st.Task != nil {
 		t.Errorf("got %+v", st.Exam)
 	}
-	x.vms("cka-cp Running", "cka-w1 Running")
+	x.vms("lab-cp Running", "lab-w1 Running")
 	// The user ends the exam before the second task starts.
 	x.clean()
 	x.ok(x.EndExam())
@@ -249,4 +249,21 @@ func TestLeaveExam(t *testing.T) {
 	if x.state().Exam == nil {
 		t.Error("the result is gone")
 	}
+}
+
+// Up to version 1.15, the VMs had the name of the CKA.
+func TestANewLabReplacesTheVMsWithOldNames(t *testing.T) {
+	x := newExamTest(t, false)
+	x.ok(x.leaveExam(t.Context()))
+	for _, n := range []string{"cka-cp", "cka-w1", "base-empty-cka-cp", "base-cluster-cka-w1", "base-empty-lab-cp", "lab-w1"} {
+		x.ok(os.MkdirAll(filepath.Join(x.Lima.Home, n), 0o755))
+		x.ok(os.WriteFile(filepath.Join(x.Lima.Home, n, "status"), []byte("Running"), 0o644))
+	}
+	if whole, err := x.Whole(t.Context()); whole || err != nil {
+		t.Errorf("got %v, %v, want no lab: only one of its VMs is there", whole, err)
+	}
+	x.ok(x.Down(t.Context()))
+	x.vms("base-cluster-cka-w1 Stopped", "base-empty-cka-cp Stopped", "base-empty-lab-cp Stopped", "cka-cp Stopped", "cka-w1 Stopped", "lab-w1 Stopped")
+	x.ok(x.clear(t.Context()))
+	x.vms("base-empty-lab-cp Stopped")
 }

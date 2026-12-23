@@ -2,7 +2,7 @@
 
 ## 1. Prepare both nodes
 
-Run this step on `cka-cp` **and** on `cka-w1`, as root (`sudo -i`).
+Run this step on `lab-cp` **and** on `lab-w1`, as root (`sudo -i`).
 
 Load the kernel modules and let the node forward traffic:
 
@@ -49,11 +49,11 @@ apt-mark hold kubelet kubeadm kubectl
 
 The package `cri-tools` is optional. It has `crictl`, which shows the containers of a node when `kubectl` does not work.
 
-Do all of this step on `cka-w1` too, before you go on.
+Do all of this step on `lab-w1` too, before you go on.
 
 ## 2. Create the control plane
 
-On `cka-cp`, as your own user (`exit` leaves the root shell):
+On `lab-cp`, as your own user (`exit` leaves the root shell):
 
 ```bash
 sudo kubeadm init --apiserver-advertise-address=10.110.0.11 --pod-network-cidr=10.244.0.0/16
@@ -69,7 +69,7 @@ sudo chown $(id -u):$(id -g) $HOME/.kube/config
 
 ## 3. Install a network plugin
 
-The nodes stay `NotReady` until there is one. This example uses Calico. On `cka-cp`:
+The nodes stay `NotReady` until there is one. This example uses Calico. On `lab-cp`:
 
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
@@ -77,17 +77,17 @@ kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/
 
 ## 4. Join the worker
 
-On `cka-cp`, print the join command:
+On `lab-cp`, print the join command:
 
 ```bash
 kubeadm token create --print-join-command
 ```
 
-Run the command that it prints on `cka-w1`, with `sudo`. If it says `kubeadm: command not found`, step 1 is missing on `cka-w1`.
+Run the command that it prints on `lab-w1`, with `sudo`. If it says `kubeadm: command not found`, step 1 is missing on `lab-w1`.
 
 ## 5. Confirm
 
-On `cka-cp`:
+On `lab-cp`:
 
 ```bash
 kubectl get nodes -o wide

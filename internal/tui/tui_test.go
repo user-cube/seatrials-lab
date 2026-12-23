@@ -19,7 +19,7 @@ func TestViewFollowsTheStateFile(t *testing.T) {
 	x := &task.Task{ID: "demo", Title: "Demo task", Domain: "Storage", Minutes: 10, Statement: "Do the thing.",
 		Checks: []task.Check{{Name: "It works", Points: 5}}}
 	m := model{store: store, style: "notty", now: time.Now(),
-		find: func(string) (*task.Task, error) { return x, nil }}
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
 	m.load()
 	screen := func(msg tea.Msg) string {
 		next, _ := m.Update(msg)
@@ -104,6 +104,19 @@ func TestListShowsTheBestResults(t *testing.T) {
 	}
 }
 
+func TestListCountsASharedTaskOnce(t *testing.T) {
+	one := &task.Exam{ID: "one", Name: "ONE", Title: "First exam", Domains: map[string]int{"Storage": 100}}
+	two := &task.Exam{ID: "two", Name: "TWO", Title: "Second exam", Domains: map[string]int{"Networking": 100}}
+	out := ansi.Strip(List([]*task.Task{
+		{ID: "a", Exam: one, Title: "A", Domain: "Storage"},
+		{ID: "b", Exam: one, Title: "B", Domain: "Storage"},
+		{ID: "a", Exam: two, Title: "A", Domain: "Networking", Shared: true},
+	}, map[string]state.Best{"a": {Points: 8, Total: 8, Seconds: 300}}))
+	if !strings.Contains(out, "50%  1 of 2 tasks solved") || strings.Count(out, "solved in 05:00") != 2 {
+		t.Errorf("want 1 of 2 tasks solved, and the result in both exams:\n%s", out)
+	}
+}
+
 func TestCheckInsideTheView(t *testing.T) {
 	store := state.Store{Dir: t.TempDir()}
 	x := &task.Task{ID: "demo", Title: "Demo task", Domain: "Storage", Minutes: 10, Statement: "Do it.",
@@ -114,7 +127,7 @@ func TestCheckInsideTheView(t *testing.T) {
 	}
 	runs := 0
 	m := model{store: store, style: "notty", now: time.Now(), check: func() { runs++ },
-		find: func(string) (*task.Task, error) { return x, nil }}
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
 	m.load()
 	screen := func(msg tea.Msg) string {
 		next, _ := m.Update(msg)
@@ -165,7 +178,7 @@ func TestSolutionInsideTheView(t *testing.T) {
 	}
 	save()
 	m := model{store: store, style: "notty", now: time.Now(), check: func() {},
-		find: func(string) (*task.Task, error) { return x, nil }}
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
 	m.load()
 	send := func(msg tea.Msg) string {
 		next, _ := m.Update(msg)

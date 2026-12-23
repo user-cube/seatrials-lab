@@ -86,12 +86,7 @@ func newExam(store state.Store, all []*task.Task, st *state.State) examModel {
 
 // find is the task at a place of the exam.
 func (m examModel) find(place int) *task.Task {
-	for _, t := range m.all {
-		if t.ID == m.exam.Tasks[place].ID {
-			return t
-		}
-	}
-	return nil
+	return task.Find(m.all, m.exam.Tasks[place].ID, m.exam.ID)
 }
 
 func (m examModel) Init() tea.Cmd { return everySecond() }

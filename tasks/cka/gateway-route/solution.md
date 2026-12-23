@@ -2,7 +2,7 @@
 
 A Gateway is the entry point: a port and a protocol, and the class that says which controller runs it. An HTTPRoute attaches to the Gateway, and sends hosts and paths to Services.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at what exists
 

@@ -222,7 +222,7 @@ func (l *Lab) OpenTask(ctx context.Context) error {
 	if st.Exam.Tasks[place].Kept {
 		return l.bringBack(ctx, place)
 	}
-	t, err := l.Task(st.Exam.Tasks[place].ID)
+	t, err := l.TaskOf(st.Exam.Tasks[place].ID, st.Exam.ID)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (l *Lab) bringBack(ctx context.Context, place int) error {
 		return err
 	}
 	kept := &st.Exam.Tasks[place]
-	t, err := l.Task(kept.ID)
+	t, err := l.TaskOf(kept.ID, st.Exam.ID)
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func (l *Lab) bringBack(ctx context.Context, place int) error {
 	}
 	l.begin(stepReturn.ID)
 	// First of all, the state says whose VMs these are.
-	st.Lab, st.Task = t.Lab, &state.Attempt{ID: t.ID, StartedAt: time.Now()}
+	st.Lab, st.Task = t.Lab, &state.Attempt{ID: t.ID, Exam: t.Exam.ID, StartedAt: time.Now()}
 	if err := l.Store.Save(st); err != nil {
 		return err
 	}

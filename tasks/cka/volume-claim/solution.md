@@ -2,7 +2,7 @@
 
 A claim binds to a volume only if three things match: the class, the access modes and the size. The claim `site` gets all three wrong.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Compare the volume and the claim
 
@@ -78,7 +78,7 @@ spec:
 kubectl apply -f site-pod.yaml
 ```
 
-The volume has a `nodeAffinity` for `cka-w1`, so the scheduler puts the Pod there by itself.
+The volume has a `nodeAffinity` for `lab-w1`, so the scheduler puts the Pod there by itself.
 
 ## 4. Confirm
 

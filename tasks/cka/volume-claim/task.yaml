@@ -3,20 +3,24 @@ domain: Storage
 minutes: 12
 lab: cluster
 topics: [persistent-volume-claims, volumes-and-access-modes]
+also:
+  ckad:
+    domain: Application Design and Build
+    topics: [persistent-and-ephemeral-volumes]
 
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
 
   The PersistentVolume `site-pv` keeps the files of a website, in the folder
-  `/srv/site` of `cka-w1`. The PersistentVolumeClaim `site` in the
+  `/srv/site` of `lab-w1`. The PersistentVolumeClaim `site` in the
   namespace `web` should use it, but it is `Pending`.
 
   ## Requirements
@@ -27,19 +31,19 @@ statement: |
   - Do not change `site-pv`, and do not delete the files in `/srv/site`
 
 setup:
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: files.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The claim site is Bound to site-pv
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: Bound, site-pv
     run: |
       phase=$(kubectl get pvc site -n web -o jsonpath='{.status.phase}' 2>/dev/null)
@@ -48,7 +52,7 @@ checks:
       [ "$phase" = Bound ] && [ "$volume" = site-pv ]
   - name: The Pod site serves the page from the volume
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: the page from the volume
     run: |
       claim=$(kubectl get pod site -n web -o jsonpath='{.spec.volumes[*].persistentVolumeClaim.claimName}' 2>/dev/null)

@@ -25,7 +25,7 @@ type Check func(ctx context.Context, r progress.Reporter) error
 
 type model struct {
 	store state.Store
-	find  func(id string) (*task.Task, error)
+	find  func(*state.Attempt) (*task.Task, error)
 	style string
 
 	now     time.Time
@@ -51,7 +51,7 @@ type model struct {
 // View shows the current task until the user closes it. It reads the state
 // again every second, so it follows a check from another terminal. The user can
 // also run the check here.
-func View(ctx context.Context, store state.Store, find func(id string) (*task.Task, error), check Check) error {
+func View(ctx context.Context, store state.Store, find func(*state.Attempt) (*task.Task, error), check Check) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	style := "light"
@@ -99,7 +99,7 @@ func (m *model) load() bool {
 		m.solution, m.asking = false, false
 	}
 	if m.task == nil || m.task.ID != st.Task.ID {
-		m.task, m.err = m.find(st.Task.ID)
+		m.task, m.err = m.find(st.Task)
 	}
 	return before == nil || !before.StartedAt.Equal(st.Task.StartedAt) ||
 		!sameTime(before.CheckedAt, st.Task.CheckedAt)

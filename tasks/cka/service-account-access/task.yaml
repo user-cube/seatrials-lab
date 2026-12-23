@@ -3,14 +3,18 @@ domain: Cluster Architecture, Installation and Configuration
 minutes: 6
 lab: cluster
 topics: [access-control]
+also:
+  ckad:
+    domain: Application Environment, Configuration and Security
+    topics: [service-accounts, access-and-admission-control]
 
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -23,24 +27,24 @@ statement: |
   - Give it no other permission, and none in other namespaces
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The ServiceAccount deployer exists in ci
     points: 1
-    node: cka-cp
+    node: lab-cp
     expected: ci/deployer
     run: |
       kubectl get serviceaccount deployer -n ci >/dev/null 2>&1 || { echo 'not found'; exit 1; }
       echo ci/deployer
   - name: It can read and update the Deployments in apps
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: get, list, watch, update, patch
     run: |
       can=()
@@ -52,7 +56,7 @@ checks:
       [ "$all" = 'get, list, watch, update, patch' ]
   - name: It has no other permission
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: only the access of the task
     run: |
       as=--as=system:serviceaccount:ci:deployer

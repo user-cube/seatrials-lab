@@ -2,7 +2,7 @@
 
 Each Deployment has its own fault: `api` reads a key that its ConfigMap does not have, and `worker` needs more memory than its limit.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the Pods
 

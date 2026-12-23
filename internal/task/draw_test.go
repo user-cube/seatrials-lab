@@ -8,7 +8,7 @@ import (
 )
 
 func TestDrawFollowsTheWeights(t *testing.T) {
-	all, err := Load(tasks.FS, []string{"cka-cp", "cka-w1"})
+	all, err := Load(tasks.FS, []string{"lab-cp", "lab-w1"})
 	if err != nil {
 		t.Fatal(err)
 	}

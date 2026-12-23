@@ -2,7 +2,7 @@
 
 The metrics-server runs, but it gets no numbers from the kubelets. It looks for them by their host names, which the Pods can not resolve, and it does not trust their certificates.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the metrics-server
 
@@ -14,7 +14,7 @@ kubectl logs -n kube-system deploy/metrics-server
 The Pod runs but is not ready. The logs say:
 
 ```
-Failed to scrape node ... dial tcp: lookup cka-w1 on 10.96.0.10:53: no such host
+Failed to scrape node ... dial tcp: lookup lab-w1 on 10.96.0.10:53: no such host
 ```
 
 `--kubelet-preferred-address-types=Hostname` makes it use the names of the nodes. They are only in `/etc/hosts` of the nodes, and the Pods use CoreDNS. Use the IP address of each node instead.

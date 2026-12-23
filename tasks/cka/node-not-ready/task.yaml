@@ -7,56 +7,56 @@ topics: [node-problems]
 statement: |
   ## Nodes
 
-  `kubectl` works on `cka-cp`, also as `k`:
+  `kubectl` works on `lab-cp`, also as `k`:
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
-  The broken node is `cka-w1`. You can use `sudo` without a password:
+  The broken node is `lab-w1`. You can use `sudo` without a password:
 
   ```bash
-  seatrials ssh cka-w1
+  seatrials ssh lab-w1
   ```
 
   ## Task
 
-  The node `cka-w1` is `NotReady`, and the Deployment `web` in the namespace
+  The node `lab-w1` is `NotReady`, and the Deployment `web` in the namespace
   `shop` has no Pods ready: `kubectl get deployment web -n shop` shows `0/2`.
 
   Find the cause and repair the node.
 
   ## Requirements
 
-  - `cka-w1` is `Ready`
-  - The repair still works after `cka-w1` restarts
+  - `lab-w1` is `Ready`
+  - The repair still works after `lab-w1` restarts
   - The Deployment `web` has 2 Pods ready
   - Do not remove the node from the cluster, and do not change the Deployment
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: workload.sh
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: break.sh
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: wait.sh
 
 solution:
-  - nodes: [cka-w1]
+  - nodes: [lab-w1]
     script: fix.sh
 
 checks:
-  - name: The node cka-w1 is Ready
+  - name: The node lab-w1 is Ready
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: Ready=True
     run: |
-      s=$(kubectl get node cka-w1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}') || exit 1
+      s=$(kubectl get node lab-w1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}') || exit 1
       echo "Ready=$s"
       [ "$s" = True ]
   - name: The repair works after a restart
     points: 2
-    node: cka-w1
+    node: lab-w1
     expected: the kubelet service is active, and enabled at boot
     run: |
       active=$(systemctl is-active kubelet)
@@ -65,7 +65,7 @@ checks:
       [ "$active" = active ] && [ "$enabled" = enabled ]
   - name: The Deployment web has 2 Pods ready
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 Pods ready
     run: |
       ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1

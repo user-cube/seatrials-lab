@@ -12,7 +12,7 @@ import (
 
 func TestSSHPassesFlagsToTheNode(t *testing.T) {
 	cmd := sshCmd()
-	want := []string{"cka-w1", "systemctl", "enable", "--now", "-q", "kubelet"}
+	want := []string{"lab-w1", "systemctl", "enable", "--now", "-q", "kubelet"}
 	if err := cmd.ParseFlags(want); err != nil {
 		t.Fatal(err)
 	}

@@ -120,7 +120,7 @@ func showView(ctx context.Context, l *lab.Lab) error {
 	if st, err := l.Store.Load(); err != nil || st.Exam.Running() {
 		return errors.Join(err, lab.ErrExam)
 	}
-	return tui.View(ctx, l.Store, l.Task, func(ctx context.Context, r progress.Reporter) error {
+	return tui.View(ctx, l.Store, l.Current, func(ctx context.Context, r progress.Reporter) error {
 		unlock, err := l.Store.Lock()
 		if err != nil {
 			return err
@@ -215,7 +215,7 @@ func pickTasks(cmd *cobra.Command, exam string) error {
 		if !st.Exam.Running() && st.Task != nil && st.Task.ID == t.ID && st.Task.FinishedAt == nil {
 			err = showView(cmd.Context(), l)
 		} else {
-			err = startTask(cmd, t.ID, false, false)
+			err = startTask(cmd, t.ID, exam, false, false)
 		}
 		// Without a yes to replace the work, the list opens again.
 		if err != nil && !errors.Is(err, errFailed) {
@@ -258,7 +258,7 @@ func startCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "start <task>", Short: "Prepare a task on a clean lab and show it", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return startTask(cmd, args[0], plain, yes)
+			return startTask(cmd, args[0], "", plain, yes)
 		},
 	}
 	cmd.Flags().BoolVar(&plain, "no-tui", false, "print the task and exit")
@@ -266,14 +266,15 @@ func startCmd() *cobra.Command {
 	return cmd
 }
 
-func startTask(cmd *cobra.Command, id string, plain, yes bool) error {
+// startTask starts a task as one exam has it, or as its own when exam is empty.
+func startTask(cmd *cobra.Command, id, exam string, plain, yes bool) error {
 	var l *lab.Lab
 	var t *task.Task
 	// The lock ends before the view opens, so "check" can run next to it.
 	err := withLab(func(ctx context.Context, lb *lab.Lab, _ []string) error {
 		l = lb
 		var err error
-		if t, err = l.Task(id); err != nil {
+		if t, err = l.TaskOf(id, exam); err != nil {
 			return err
 		}
 		if err := confirmReplace(l, yes); err != nil {
@@ -318,7 +319,7 @@ func viewCmd() *cobra.Command {
 			if st.Task == nil {
 				return errors.New("no task in progress: run \"seatrials start <task>\"")
 			}
-			t, err := l.Task(st.Task.ID)
+			t, err := l.Current(st.Task)
 			if err != nil {
 				return err
 			}
@@ -449,7 +450,12 @@ func upCmd() *cobra.Command {
 			} else if st.Task != nil {
 				kind = st.Lab
 			}
-			if st.Lab != kind {
+			// Without its VMs, the lab starts again from nothing.
+			whole, err := l.Whole(ctx)
+			if err != nil {
+				return err
+			}
+			if st.Lab != kind || !whole {
 				if err := confirmReplace(l, yes); err != nil {
 					return err
 				}

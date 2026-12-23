@@ -3,14 +3,18 @@ domain: Troubleshooting
 minutes: 10
 lab: cluster
 topics: [network-problems, self-healing]
+also:
+  ckad:
+    domain: Application Observability and Maintenance
+    topics: [probes-and-health-checks, debugging]
 
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -29,17 +33,17 @@ statement: |
   - Do not change the Service `web`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Service web answers inside the cluster, without changes to it
     points: 5
-    node: cka-cp
+    node: lab-cp
     expected: the page of the web Pods, Service unchanged
     run: |
       page=$(kubectl exec -n shop deploy/client -- wget -qO- -T 3 http://web 2>/dev/null)
@@ -50,7 +54,7 @@ checks:
       [ "$answer" = 'the page of the web Pods' ] && [ "$service" = 'web 80 80' ]
   - name: The Pods of web keep both probes and stop restarting
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: 2 Pods with both probes, 0 restarts
     run: |
       probes=$(kubectl get deployment web -n shop -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.periodSeconds} {.spec.template.spec.containers[0].livenessProbe.periodSeconds}') || exit 1

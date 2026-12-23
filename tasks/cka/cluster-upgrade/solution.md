@@ -6,7 +6,7 @@ Each block of commands says on which node to run it.
 
 ## 1. Upgrade kubeadm on both nodes
 
-The file of the package repository has the minor version in its address, so change it first. On `cka-cp`, and then again on `cka-w1`:
+The file of the package repository has the minor version in its address, so change it first. On `lab-cp`, and then again on `lab-w1`:
 
 ```bash
 sudo sed -i 's#/v1.37/#/v1.38/#' /etc/apt/sources.list.d/kubernetes.list
@@ -19,7 +19,7 @@ kubeadm version -o short
 
 ## 2. Upgrade the control plane
 
-On `cka-cp`, look at the plan, and apply the version of `kubeadm`:
+On `lab-cp`, look at the plan, and apply the version of `kubeadm`:
 
 ```bash
 sudo kubeadm upgrade plan
@@ -28,12 +28,12 @@ sudo kubeadm upgrade apply $(kubeadm version -o short)
 
 This upgrades the control plane components, CoreDNS and kube-proxy. `kubectl get nodes` still shows 1.37, because it shows the version of the kubelet.
 
-## 3. Upgrade the kubelet of cka-cp
+## 3. Upgrade the kubelet of lab-cp
 
-On `cka-cp`, drain the node, and upgrade the packages:
+On `lab-cp`, drain the node, and upgrade the packages:
 
 ```bash
-kubectl drain cka-cp --ignore-daemonsets --delete-emptydir-data
+kubectl drain lab-cp --ignore-daemonsets --delete-emptydir-data
 sudo apt-mark unhold kubelet kubectl
 sudo apt-get install -y kubelet kubectl
 sudo apt-mark hold kubelet kubectl
@@ -44,26 +44,26 @@ sudo systemctl restart kubelet
 The new kubelet restarts the control plane Pods, so `kubectl` can fail for up to 1 minute. Try again until it answers:
 
 ```bash
-kubectl uncordon cka-cp
+kubectl uncordon lab-cp
 ```
 
-Now `kubectl get nodes` shows 1.38 for `cka-cp`, and 1.37 for `cka-w1`.
+Now `kubectl get nodes` shows 1.38 for `lab-cp`, and 1.37 for `lab-w1`.
 
-## 4. Upgrade the kubelet of cka-w1
+## 4. Upgrade the kubelet of lab-w1
 
-On `cka-w1`, upgrade the configuration of the kubelet. Workers use `upgrade node`, not `upgrade apply`. This does not upgrade the kubelet itself:
+On `lab-w1`, upgrade the configuration of the kubelet. Workers use `upgrade node`, not `upgrade apply`. This does not upgrade the kubelet itself:
 
 ```bash
 sudo kubeadm upgrade node
 ```
 
-On `cka-cp`, drain the worker:
+On `lab-cp`, drain the worker:
 
 ```bash
-kubectl drain cka-w1 --ignore-daemonsets --delete-emptydir-data
+kubectl drain lab-w1 --ignore-daemonsets --delete-emptydir-data
 ```
 
-On `cka-w1`, upgrade the packages, and restart the kubelet:
+On `lab-w1`, upgrade the packages, and restart the kubelet:
 
 ```bash
 sudo apt-mark unhold kubelet kubectl
@@ -73,17 +73,17 @@ sudo systemctl daemon-reload
 sudo systemctl restart kubelet
 ```
 
-On `cka-cp`, let the worker accept Pods again:
+On `lab-cp`, let the worker accept Pods again:
 
 ```bash
-kubectl uncordon cka-w1
+kubectl uncordon lab-w1
 ```
 
-In this lab the Pods of `web` stay `Pending` while `cka-w1` is drained, because there is no other worker.
+In this lab the Pods of `web` stay `Pending` while `lab-w1` is drained, because there is no other worker.
 
 ## 5. Confirm
 
-On `cka-cp`:
+On `lab-cp`:
 
 ```bash
 kubectl get nodes

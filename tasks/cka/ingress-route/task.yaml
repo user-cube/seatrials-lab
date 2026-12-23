@@ -3,14 +3,18 @@ domain: Services and Networking
 minutes: 8
 lab: cluster
 topics: [gateways-and-ingress]
+also:
+  ckad:
+    domain: Services and Networking
+    topics: [ingress-rules]
 
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -24,24 +28,24 @@ statement: |
   - Use the certificate of the Secret `shop-tls` for HTTPS
 
   The controller answers on the ports `30080` (HTTP) and `30443` (HTTPS) of the
-  nodes, so you can test it on `cka-cp`:
+  nodes, so you can test it on `lab-cp`:
 
   ```bash
   curl -k --resolve shop.example.com:30443:127.0.0.1 https://shop.example.com:30443/
   ```
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The Ingress shop has the right class and host
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: class traefik, host shop.example.com
     run: |
       ingress=$(kubectl get ingress shop -n shop -o json 2>/dev/null) || { echo 'no Ingress shop'; exit 1; }
@@ -50,7 +54,7 @@ checks:
       [ "$found" = 'class traefik, host shop.example.com' ]
   - name: shop.example.com sends each path to its Service
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: "/: store, /cart: store, /admin: admin, /admin/users: admin, other host: nothing"
     run: |
       get() { curl -s --max-time 3 -H "Host: $1" "http://10.110.0.11:30080$2" | grep -oxE 'store|admin' || echo nothing; }
@@ -60,7 +64,7 @@ checks:
       [ "$found" = '/: store, /cart: store, /admin: admin, /admin/users: admin, other host: nothing' ]
   - name: HTTPS uses the certificate of shop-tls
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: store, with the certificate of shop-tls
     run: |
       page=$(curl -sk --max-time 3 --resolve shop.example.com:30443:10.110.0.11 https://shop.example.com:30443/ | grep -oxE 'store|admin' || echo nothing)

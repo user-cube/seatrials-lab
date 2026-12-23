@@ -7,10 +7,10 @@ topics: [storage-classes]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -25,17 +25,17 @@ statement: |
   - Do not delete `local-path`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: The StorageClass local-keep has the right settings
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: rancher.io/local-path, Retain, WaitForFirstConsumer
     run: |
       class=$(kubectl get storageclass local-keep -o json 2>/dev/null | jq -r '"\(.provisioner), \(.reclaimPolicy), \(.volumeBindingMode)"')
@@ -43,7 +43,7 @@ checks:
       [ "$class" = 'rancher.io/local-path, Retain, WaitForFirstConsumer' ]
   - name: local-keep is the only default class
     points: 3
-    node: cka-cp
+    node: lab-cp
     expected: "default: local-keep, and local-path still exists"
     run: |
       classes=$(kubectl get storageclass -o json)

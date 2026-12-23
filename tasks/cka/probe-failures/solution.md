@@ -2,7 +2,7 @@
 
 nginx works, but both probes of `web` are wrong. The readiness probe asks for a page that does not exist, so the Pods are never ready. The liveness probe checks a port where nothing listens, so the kubelet restarts the container again and again.
 
-Run every command on `cka-cp`.
+Run every command on `lab-cp`.
 
 ## 1. Look at the Service and the Pods
 

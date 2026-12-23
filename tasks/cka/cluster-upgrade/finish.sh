@@ -1,3 +1,3 @@
 #!/bin/bash
 set -euo pipefail
-kubectl uncordon cka-w1
+kubectl uncordon lab-w1

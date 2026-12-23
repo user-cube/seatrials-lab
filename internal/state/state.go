@@ -55,7 +55,9 @@ func (s *State) Keep(a *Attempt) {
 
 // Attempt is the task in progress.
 type Attempt struct {
-	ID         string     `json:"id"`
+	ID string `json:"id"`
+	// Exam is the one that the user chose the task from. Several can have it.
+	Exam       string     `json:"exam,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`

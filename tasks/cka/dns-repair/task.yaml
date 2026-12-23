@@ -7,10 +7,10 @@ topics: [name-resolution, network-problems]
 statement: |
   ## Node
 
-  Work on `cka-cp`. `kubectl` works there, also as `k`.
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
 
   ```bash
-  seatrials ssh cka-cp
+  seatrials ssh lab-cp
   ```
 
   ## Task
@@ -28,17 +28,17 @@ statement: |
   - Do not change the kubelet, the Pods or the Service `kube-dns`
 
 setup:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: setup.sh
 
 solution:
-  - nodes: [cka-cp]
+  - nodes: [lab-cp]
     script: fix.sh
 
 checks:
   - name: CoreDNS has 2 Pods ready
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: 2 of 2 Pods ready
     run: |
       ready=$(kubectl get deployment coredns -n kube-system -o jsonpath='{.status.readyReplicas}') || exit 1
@@ -46,13 +46,13 @@ checks:
       [ "$ready" = 2 ]
   - name: Pods resolve the names of Services
     points: 4
-    node: cka-cp
+    node: lab-cp
     expected: web.shop.svc.cluster.local resolves
     run: |
       if kubectl exec -n shop deploy/client -- nslookup -timeout=2 web.shop.svc.cluster.local >/dev/null 2>&1; then echo 'web.shop.svc.cluster.local resolves'; else echo 'web.shop.svc.cluster.local does not resolve'; exit 1; fi
   - name: Pods resolve names outside the cluster
     points: 2
-    node: cka-cp
+    node: lab-cp
     expected: kubernetes.io resolves
     run: |
       if kubectl exec -n shop deploy/client -- nslookup -timeout=2 kubernetes.io >/dev/null 2>&1; then echo 'kubernetes.io resolves'; else echo 'kubernetes.io does not resolve'; exit 1; fi

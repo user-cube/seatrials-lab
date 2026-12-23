@@ -48,9 +48,20 @@ type Task struct {
 	Setup     []Step   `yaml:"setup"`
 	Solution  []Step   `yaml:"solution"`
 	Checks    []Check  `yaml:"checks"`
+	// Also has the other exams that use the task, by id. The task stays in one
+	// folder, and has one result.
+	Also map[string]Place `yaml:"also"`
 
+	// Shared marks the copy of a task that Load makes for an exam in Also.
+	Shared bool `yaml:"-"`
 	// Explanation is the text of solution.md.
 	Explanation string `yaml:"-"`
+}
+
+// Place is where a task belongs in another exam.
+type Place struct {
+	Domain string   `yaml:"domain"`
+	Topics []string `yaml:"topics"`
 }
 
 // Step is a script that runs as root on one or more nodes.
@@ -83,7 +94,8 @@ func (t *Task) Points() int {
 }
 
 // Load reads and validates the tasks of every exam, sorted by exam, by domain
-// in the order of exam.yaml, and then by id.
+// in the order of exam.yaml, and then by id. A task that several exams use is
+// there once for each of them, with the domain and the topics of that exam.
 func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 	files, err := fs.Glob(fsys, "*/*/task.yaml")
 	if err != nil {
@@ -91,23 +103,47 @@ func Load(fsys fs.FS, nodes []string) ([]*Task, error) {
 	}
 	var all []*Task
 	exams, seen := map[string]*Exam{}, map[string]string{}
+	exam := func(id string) (*Exam, error) {
+		if exams[id] == nil {
+			e, err := loadExam(fsys, id)
+			if err != nil {
+				return nil, fmt.Errorf("exam %s: %w", id, err)
+			}
+			exams[id] = e
+		}
+		return exams[id], nil
+	}
 	for _, file := range files {
 		dir := path.Dir(file)
 		folder, id := path.Dir(dir), path.Base(dir)
-		if exams[folder] == nil {
-			if exams[folder], err = loadExam(fsys, folder); err != nil {
-				return nil, fmt.Errorf("exam %s: %w", folder, err)
-			}
+		home, err := exam(folder)
+		if err != nil {
+			return nil, err
 		}
 		if other := seen[id]; other != "" {
 			return nil, fmt.Errorf("task %s: %s has a task with the same name", dir, other)
 		}
 		seen[id] = folder
-		t, err := load(fsys, dir, exams[folder], nodes)
+		t, err := load(fsys, dir, home, nodes)
 		if err != nil {
 			return nil, fmt.Errorf("task %s: %w", dir, err)
 		}
 		all = append(all, t)
+		for id, place := range t.Also {
+			if id == folder {
+				return nil, fmt.Errorf("task %s: also has its own exam", dir)
+			}
+			other, err := exam(id)
+			if err != nil {
+				return nil, fmt.Errorf("task %s: %w", dir, err)
+			}
+			shared := *t
+			shared.Exam, shared.Domain, shared.Topics, shared.Shared = other, place.Domain, place.Topics, true
+			if err := shared.validate(nodes); err != nil {
+				return nil, fmt.Errorf("task %s, for the exam %s: %w", dir, id, err)
+			}
+			all = append(all, &shared)
+		}
 	}
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Exam != all[j].Exam {
@@ -136,6 +172,25 @@ func Exams(fsys fs.FS) ([]*Exam, error) {
 		all = append(all, e)
 	}
 	return all, nil
+}
+
+// Find is the task with this id, as the given exam has it. If that exam does
+// not have it, or is empty, it is the task of its own folder. The result is nil
+// if there is no such task.
+func Find(all []*Task, id, exam string) *Task {
+	var home *Task
+	for _, t := range all {
+		if t.ID != id {
+			continue
+		}
+		if t.Exam != nil && t.Exam.ID == exam {
+			return t
+		}
+		if !t.Shared {
+			home = t
+		}
+	}
+	return home
 }
 
 // Of keeps the tasks of one exam.
