@@ -1,0 +1,73 @@
+title: Make an application fit in its quota
+domain: Application Environment, Configuration and Security
+minutes: 8
+lab: cluster
+topics: [requests-limits-and-quotas]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `api` in the namespace `team-a` should have 3 Pods, but it has
+  none. The namespace has a ResourceQuota called `team-a`.
+
+  Find the cause, and change the Deployment.
+
+  ## Requirements
+
+  - `api` has 3 Pods ready
+  - The 3 Pods together use the whole quota, and each one has the same part: CPU and memory, requests and limits
+  - Do not change the ResourceQuota
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: api has 3 Pods ready
+    points: 4
+    node: lab-cp
+    expected: "3 of 3 Pods ready"
+    run: |
+      deploy=$(kubectl get deployment api -n team-a -o json) || exit 1
+      ready=$(jq -r '"\(.status.readyReplicas // 0) of \(.spec.replicas)"' <<< "$deploy")
+      kubectl rollout status deployment/api -n team-a --timeout=5s >/dev/null 2>&1 || { echo "$ready Pods ready, still rolling out"; exit 1; }
+      echo "$ready Pods ready"
+      [ "$ready" = '3 of 3' ]
+  - name: Each Pod has a third of the quota
+    points: 4
+    node: lab-cp
+    expected: "3 Pods with requests 100m and 128Mi, limits 200m and 256Mi"
+    run: |
+      pods=$(kubectl get pods -n team-a -l app=api -o json | jq -r '
+        def cpu: if . == null then 0 elif endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end;
+        def mem: if . == null then 0 else (capture("^(?<n>[0-9.]+)(?<u>.*)$") | (.n | tonumber) * ({"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "Ki": 1024, "Mi": 1048576, "Gi": 1073741824}[.u] // 0)) / 1048576 end;
+        .items[] | select(.metadata.deletionTimestamp == null) | [.spec.containers[].resources] |
+        "requests \(map(.requests.cpu | cpu) | add)m and \(map(.requests.memory | mem) | add)Mi, limits \(map(.limits.cpu | cpu) | add)m and \(map(.limits.memory | mem) | add)Mi"')
+      [ -n "$pods" ] || { echo 'no Pods'; exit 1; }
+      found=$(sort <<< "$pods" | uniq -c | sed 's/^ *\([0-9]*\) /\1 Pods with /' | paste -sd';' -)
+      echo "$found"
+      [ "$found" = '3 Pods with requests 100m and 128Mi, limits 200m and 256Mi' ]
+  - name: The ResourceQuota is the same, and it is all in use
+    points: 2
+    node: lab-cp
+    expected: "CPU 300m of 300m and 600m of 600m, memory 384Mi of 384Mi and 768Mi of 768Mi"
+    run: |
+      quota=$(kubectl get resourcequota team-a -n team-a -o json 2>/dev/null) || { echo 'no ResourceQuota team-a'; exit 1; }
+      found=$(jq -r '
+        def mi: capture("^(?<n>[0-9.]+)(?<u>.*)$") | (.n | tonumber) * ({"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "Ki": 1024, "Mi": 1048576, "Gi": 1073741824}[.u] // 0) / 1048576 | "\(.)Mi";
+        .status.used as $u | .spec.hard as $h |
+        "CPU \($u["requests.cpu"]) of \($h["requests.cpu"]) and \($u["limits.cpu"]) of \($h["limits.cpu"]), memory \($u["requests.memory"] | mi) of \($h["requests.memory"] | mi) and \($u["limits.memory"] | mi) of \($h["limits.memory"] | mi)"' <<< "$quota")
+      echo "$found"
+      [ "$found" = 'CPU 300m of 300m and 600m of 600m, memory 384Mi of 384Mi and 768Mi of 768Mi' ]

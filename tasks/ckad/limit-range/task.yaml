@@ -1,0 +1,69 @@
+title: Give default limits to a namespace
+domain: Application Environment, Configuration and Security
+minutes: 7
+lab: cluster
+topics: [requests-limits-and-quotas]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The containers in the namespace `dev` have no requests and no limits, so one of
+  them can use all the memory of a node.
+
+  Create a LimitRange called `defaults` in `dev`.
+
+  ## Requirements
+
+  - A container without requests gets `50m` of CPU and `64Mi` of memory
+  - A container without limits gets `100m` of CPU and `128Mi` of memory
+  - `dev` refuses a container with a memory limit above `256Mi`
+  - The 2 Pods of the Deployment `web` have these default values, and the Deployment itself still has no requests and no limits
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: A new container gets the default values
+    points: 3
+    node: lab-cp
+    expected: "requests 50m and 64Mi, limits 100m and 128Mi"
+    run: |
+      found=$(kubectl run probe -n dev --image=nginx:alpine --dry-run=server -o json 2>/dev/null | jq -r '.spec.containers[0].resources | "requests \(.requests.cpu // "none") and \(.requests.memory // "none"), limits \(.limits.cpu // "none") and \(.limits.memory // "none")"')
+      echo "${found:-a Pod without values is refused}"
+      [ "$found" = 'requests 50m and 64Mi, limits 100m and 128Mi' ]
+  - name: dev refuses more than 256Mi of memory
+    points: 3
+    node: lab-cp
+    expected: "256Mi: accepted, 257Mi: refused"
+    run: |
+      try() {
+        if out=$(kubectl create -n dev --dry-run=server -f - 2>&1 <<< '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"probe"},"spec":{"containers":[{"name":"probe","image":"nginx:alpine","resources":{"requests":{"memory":"64Mi"},"limits":{"memory":"'"$1"'"}}}]}}'); then echo accepted
+        elif grep -q 'maximum memory usage per Container' <<< "$out"; then echo refused
+        else echo 'refused for another reason'; fi
+      }
+      found="256Mi: $(try 256Mi), 257Mi: $(try 257Mi)"
+      echo "$found"
+      [ "$found" = '256Mi: accepted, 257Mi: refused' ]
+  - name: The Pods of web have the default values
+    points: 3
+    node: lab-cp
+    expected: "2 Pods with limits 100m and 128Mi, none in the Deployment"
+    run: |
+      kubectl rollout status deployment/web -n dev --timeout=5s >/dev/null 2>&1 || { echo 'web is still rolling out'; exit 1; }
+      pods=$(kubectl get pods -n dev -l app=web -o json | jq '[.items[] | select(.metadata.deletionTimestamp == null) | .spec.containers[0].resources | select(.requests.cpu == "50m" and .requests.memory == "64Mi" and .limits.cpu == "100m" and .limits.memory == "128Mi")] | length')
+      if kubectl get deployment web -n dev -o json | jq -e '.spec.template.spec.containers[0].resources | (.requests // .limits) == null' >/dev/null; then own=none; else own=some; fi
+      echo "$pods Pods with limits 100m and 128Mi, $own in the Deployment"
+      [ "$pods $own" = '2 none' ]

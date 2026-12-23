@@ -1,0 +1,65 @@
+title: Move all the users to a new version at once
+domain: Application Deployment
+minutes: 7
+lab: cluster
+topics: [deployment-strategies]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `web-blue` in the namespace `portal` runs the image
+  `nginx:stable-alpine`, behind the Service `web`.
+
+  Start the image `nginx:alpine` next to it. When it is ready, move all the traffic
+  to it at once.
+
+  ## Requirements
+
+  - A new Deployment `web-green` in `portal` has 3 Pods ready, with the image `nginx:alpine`
+  - The Service `web` sends traffic only to the Pods of `web-green`
+  - `web-blue` keeps its 3 Pods and its image, so that you can go back
+  - Do not delete the Service `web`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Both versions run with 3 Pods
+    points: 4
+    node: lab-cp
+    expected: "web-blue: 3 of nginx:stable-alpine, web-green: 3 of nginx:alpine"
+    run: |
+      show() { kubectl get deployment "$1" -n portal -o json 2>/dev/null | jq -r '"\(.status.readyReplicas // 0) of \(.spec.template.spec.containers[0].image)"'; }
+      blue=$(show web-blue)
+      green=$(show web-green)
+      found="web-blue: ${blue:-missing}, web-green: ${green:-missing}"
+      echo "$found"
+      [ "$found" = 'web-blue: 3 of nginx:stable-alpine, web-green: 3 of nginx:alpine' ]
+  - name: The Service web sends traffic only to the new version
+    points: 4
+    node: lab-cp
+    expected: "0 Pods of nginx:stable-alpine and 3 of nginx:alpine"
+    run: |
+      pods=$(kubectl get endpointslices -n portal -l kubernetes.io/service-name=web -o json | jq -r '.items[].endpoints[]? | select(.conditions.ready) | .targetRef.name' | sort -u)
+      old=0 new=0
+      for p in $pods; do
+        case $(kubectl get pod "$p" -n portal -o jsonpath='{.spec.containers[0].image}') in
+          nginx:stable-alpine) old=$((old + 1)) ;;
+          nginx:alpine) new=$((new + 1)) ;;
+        esac
+      done
+      echo "$old Pods of nginx:stable-alpine and $new of nginx:alpine"
+      [ "$old $new" = '0 3' ]

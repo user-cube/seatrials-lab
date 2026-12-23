@@ -1,0 +1,73 @@
+title: Update an old manifest
+domain: Application Observability and Maintenance
+minutes: 8
+lab: cluster
+topics: [api-deprecations]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The file `/opt/legacy/app.yaml` on `lab-cp` is from an old cluster. Here,
+  `kubectl apply -f /opt/legacy/app.yaml` fails.
+
+  Change the file so that it works in this cluster, and apply it.
+
+  ## Requirements
+
+  - `kubectl apply -f /opt/legacy/app.yaml` works
+  - The CronJob, the PodDisruptionBudget and the Ingress of the file exist in the namespace `legacy`
+  - Only change what this version of Kubernetes needs: the names and the values stay the same
+
+  You can use `sudo` to edit the file.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The file works in this cluster
+    points: 2
+    node: lab-cp
+    expected: "3 objects accepted"
+    run: |
+      out=$(kubectl apply --dry-run=server -f /opt/legacy/app.yaml 2>/dev/null)
+      code=$?
+      n=$(grep -cE '^(cronjob.batch/report|poddisruptionbudget.policy/web|ingress.networking.k8s.io/web) ' <<< "$out")
+      echo "$n objects accepted"
+      [ $code = 0 ] && [ "$n" = 3 ]
+  - name: The CronJob report has its schedule and its image
+    points: 2
+    node: lab-cp
+    expected: "*/30 * * * *, busybox:1.37"
+    run: |
+      found=$(kubectl get cronjob report -n legacy -o json 2>/dev/null | jq -r '"\(.spec.schedule), \(.spec.jobTemplate.spec.template.spec.containers[0].image)"')
+      echo "${found:-no CronJob report}"
+      [ "$found" = '*/30 * * * *, busybox:1.37' ]
+  - name: The PodDisruptionBudget web keeps 1 Pod of web
+    points: 2
+    node: lab-cp
+    expected: "minAvailable 1 for app=web"
+    run: |
+      found=$(kubectl get pdb web -n legacy -o json 2>/dev/null | jq -r '"minAvailable \(.spec.minAvailable) for app=\(.spec.selector.matchLabels.app)"')
+      echo "${found:-no PodDisruptionBudget web}"
+      [ "$found" = 'minAvailable 1 for app=web' ]
+  - name: The Ingress web sends every path to the Service web
+    points: 2
+    node: lab-cp
+    expected: "legacy.example.com/ to web:80"
+    run: |
+      found=$(kubectl get ingress web -n legacy -o json 2>/dev/null | jq -r '.spec.rules[0] | .host as $h | .http.paths[0] | select(.pathType != "Exact") | "\($h)\(.path) to \(.backend.service.name):\(.backend.service.port.number)"')
+      echo "${found:-no such Ingress}"
+      [ "$found" = 'legacy.example.com/ to web:80' ]

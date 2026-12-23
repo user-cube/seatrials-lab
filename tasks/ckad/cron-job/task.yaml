@@ -1,0 +1,75 @@
+title: Run a job on a schedule
+domain: Application Design and Build
+minutes: 8
+lab: cluster
+topics: [workload-resources]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `jobs` is empty. Create a CronJob called `cleanup` there, and run
+  it once without waiting for its time.
+
+  ## Requirements
+
+  - `cleanup` runs every 15 minutes, with the image `busybox:1.37` and the command `echo cleaned`
+  - A new run does not start while the last one still works
+  - A Job that takes more than 60 seconds is stopped
+  - A Job that fails is tried again 2 times at most
+  - A Job called `cleanup-now`, made from the CronJob, is complete
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: cleanup runs every 15 minutes, one Job at a time
+    points: 3
+    node: lab-cp
+    expected: "every 15 minutes, one at a time"
+    run: |
+      job=$(kubectl get cronjob cleanup -n jobs -o json 2>/dev/null) || { echo 'no CronJob cleanup'; exit 1; }
+      schedule=$(jq -r '.spec.schedule' <<< "$job")
+      case "$schedule" in
+        '*/15 * * * *' | '0/15 * * * *' | '0-59/15 * * * *' | '0,15,30,45 * * * *') when='every 15 minutes' ;;
+        *) when="schedule $schedule" ;;
+      esac
+      [ "$(jq -r '.spec.suspend // false' <<< "$job")" = false ] || when='suspended'
+      case $(jq -r '.spec.concurrencyPolicy' <<< "$job") in
+        Forbid) how='one at a time' ;;
+        Replace) how='a new Job stops the last one' ;;
+        *) how='many at a time' ;;
+      esac
+      echo "$when, $how"
+      [ "$when, $how" = 'every 15 minutes, one at a time' ]
+  - name: Its Jobs have a time limit and a number of retries
+    points: 3
+    node: lab-cp
+    expected: "60 seconds, 2 retries"
+    run: |
+      job=$(kubectl get cronjob cleanup -n jobs -o json 2>/dev/null) || { echo 'no CronJob cleanup'; exit 1; }
+      found=$(jq -r '.spec.jobTemplate.spec | "\(.activeDeadlineSeconds // "no limit of") seconds, \(.backoffLimit // 6) retries"' <<< "$job")
+      echo "$found"
+      [ "$found" = '60 seconds, 2 retries' ]
+  - name: The Job cleanup-now is complete
+    points: 3
+    node: lab-cp
+    expected: "made from cleanup, with busybox:1.37, complete, prints cleaned"
+    run: |
+      job=$(kubectl get job cleanup-now -n jobs -o json 2>/dev/null) || { echo 'no Job cleanup-now'; exit 1; }
+      found=$(jq -r '"made from \(.metadata.ownerReferences[0].name // "no CronJob"), with \(.spec.template.spec.containers[0].image), \(if any(.status.conditions[]?; .type == "Complete" and .status == "True") then "complete" else "not complete" end)"' <<< "$job")
+      found="$found, prints $(kubectl logs job/cleanup-now -n jobs 2>/dev/null | tail -1)"
+      echo "$found"
+      [ "$found" = 'made from cleanup, with busybox:1.37, complete, prints cleaned' ]

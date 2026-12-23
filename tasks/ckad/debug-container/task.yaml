@@ -1,0 +1,52 @@
+title: Look inside a container without a shell
+domain: Application Observability and Maintenance
+minutes: 6
+lab: cluster
+topics: [debugging]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Pod `tracker` in the namespace `ops` keeps the number of its ticket in the
+  file `/data/ticket` of its container. Its image is very small: it has no shell and
+  no `cat`, so `kubectl exec` can not read the file.
+
+  Read the number, and write it in the file `/opt/ticket.txt` on `lab-cp`.
+
+  ## Requirements
+
+  - `/opt/ticket.txt` has only the number of the ticket
+  - `tracker` keeps running: do not delete it, restart it or replace it
+
+  You can use `sudo` to write the file.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: /opt/ticket.txt has the number, and tracker is the same Pod
+    points: 6
+    node: lab-cp
+    expected: "the right number, the same Pod, 0 restarts"
+    run: |
+      [ -f /opt/ticket.txt ] || { echo 'no file /opt/ticket.txt'; exit 1; }
+      got=$(tr -d '[:space:]' < /opt/ticket.txt)
+      if [ "$(echo "$got" | sha256sum | cut -d' ' -f1)" = "$(cat /var/lib/seatrials-task/ticket)" ]; then number='the right number'; else number="${got:-nothing} is not the number"; fi
+      pod=$(kubectl get pod tracker -n ops -o json 2>/dev/null) || { echo "$number, no Pod tracker"; exit 1; }
+      if [ "$(jq -r .metadata.uid <<< "$pod")" = "$(cat /var/lib/seatrials-task/pod)" ]; then same='the same Pod'; else same='another Pod'; fi
+      found="$number, $same, $(jq -r '.status.containerStatuses[0].restartCount' <<< "$pod") restarts"
+      echo "$found"
+      [ "$found" = 'the right number, the same Pod, 0 restarts' ]

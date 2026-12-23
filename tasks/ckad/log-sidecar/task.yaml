@@ -1,0 +1,75 @@
+title: Show the log file of an application
+domain: Application Design and Build
+minutes: 8
+lab: cluster
+topics: [multi-container-pods]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `orders` in the namespace `shop` writes its log in the file
+  `/var/log/orders/orders.log` of its container, so `kubectl logs` shows nothing.
+
+  Add a sidecar container that prints the file.
+
+  ## Requirements
+
+  - `kubectl logs -n shop deploy/orders -c logs` shows the lines of the file, also the new ones
+  - The container `logs` has the image `busybox:1.37`
+  - `logs` is a sidecar container of Kubernetes: it starts before the container `app`, and runs as long as the Pod
+  - The container `app` keeps its image and its command
+  - `orders` has 1 Pod ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: kubectl logs shows the lines of the file
+    points: 4
+    node: lab-cp
+    expected: "the lines of the file"
+    run: |
+      kubectl rollout status deployment/orders -n shop --timeout=5s >/dev/null 2>&1 || { echo 'orders is still rolling out'; exit 1; }
+      line=$(kubectl exec -n shop deploy/orders -c app -- tail -n 1 /var/log/orders/orders.log 2>/dev/null)
+      [ -n "$line" ] || { echo 'no file in the container app'; exit 1; }
+      for _ in 1 2 3 4 5; do
+        if kubectl logs -n shop deploy/orders -c logs --tail=50 2>/dev/null | grep -Fxq "$line"; then echo 'the lines of the file'; exit 0; fi
+        sleep 1
+      done
+      echo 'the new lines of the file are not in the logs'
+      exit 1
+  - name: logs is a sidecar container
+    points: 3
+    node: lab-cp
+    expected: "an init container of busybox:1.37 that always restarts"
+    run: |
+      pod=$(kubectl get deployment orders -n shop -o json | jq '.spec.template.spec') || exit 1
+      if jq -e 'any(.containers[]; .name == "logs")' <<< "$pod" >/dev/null; then echo 'logs is a normal container'; exit 1; fi
+      found=$(jq -r '(.initContainers // [])[] | select(.name == "logs") | "an init container of \(.image) that \(if .restartPolicy == "Always" then "always restarts" else "has to finish" end)"' <<< "$pod")
+      echo "${found:-no container logs}"
+      [ "$found" = 'an init container of busybox:1.37 that always restarts' ]
+  - name: app still works, with the same image and command
+    points: 2
+    node: lab-cp
+    expected: "app unchanged, 1 of 1 Pods ready"
+    run: |
+      deploy=$(kubectl get deployment orders -n shop -o json) || exit 1
+      same=$(jq -r '.spec.template.spec.containers[] | select(.name == "app") | if .image == "busybox:1.37" and .command[0:2] == ["sh", "-c"] and (.command[2] | contains("order $n paid\" >> /var/log/orders/orders.log")) and (.args == null) then "unchanged" else "changed" end' <<< "$deploy")
+      ready=$(jq -r '.status.readyReplicas // 0' <<< "$deploy")
+      side=$(jq -r '[.spec.template.spec.initContainers[]?, .spec.template.spec.containers[]] | length' <<< "$deploy")
+      [ "$side" -gt 1 ] || { echo 'only the container app'; exit 1; }
+      echo "app ${same:-missing}, $ready of 1 Pods ready"
+      [ "$same, $ready" = 'unchanged, 1' ]

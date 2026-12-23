@@ -1,0 +1,62 @@
+title: Limit where an application can connect
+domain: Services and Networking
+minutes: 9
+lab: cluster
+topics: [network-policies]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  In the namespace `store`, the Deployments `web`, `api` and `db` can connect to
+  everything. The Pods of `web` only need `api`.
+
+  Create a NetworkPolicy called `web-egress` in `store`.
+
+  ## Requirements
+
+  - The Pods of `web` can connect to the Pods of `api`, on TCP port 80
+  - They can still find Services by name, so they can use DNS: port 53, on UDP and TCP
+  - They can not connect to anything else
+  - The policy changes nothing for the other Pods, and nothing for the traffic that `web` receives
+
+  ## Good to know
+
+  - Every Deployment here runs `nginx` on port 80, behind a Service with the same name
+  - Test from inside a Pod: `kubectl exec -n store deploy/web -- wget -qO- -T 2 api`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: web can connect to api, and to nothing else
+    points: 5
+    node: lab-cp
+    expected: "api answers, db does not, tools does not"
+    run: |
+      try() { if kubectl exec -n store deploy/web -- wget -qO /dev/null -T 2 "$1" 2>/dev/null; then echo answers; else echo 'does not'; fi; }
+      found="api $(try api), db $(try db), tools $(try tools.other)"
+      echo "$found"
+      [ "$found" = 'api answers, db does not, tools does not' ]
+  - name: The policy is only for what web sends
+    points: 4
+    node: lab-cp
+    expected: "web-egress is there, api reaches db, api reaches web"
+    run: |
+      try() { if kubectl exec -n store deploy/api -- wget -qO /dev/null -T 2 "$1" 2>/dev/null; then echo reaches; else echo 'does not reach'; fi; }
+      if kubectl get networkpolicy web-egress -n store >/dev/null 2>&1; then there='is there'; else there='is missing'; fi
+      found="web-egress $there, api $(try db) db, api $(try web) web"
+      echo "$found"
+      [ "$found" = 'web-egress is there, api reaches db, api reaches web' ]

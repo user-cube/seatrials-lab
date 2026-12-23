@@ -1,0 +1,64 @@
+title: Repair an Ingress that does not answer
+domain: Services and Networking
+minutes: 8
+lab: cluster
+topics: [ingress-rules]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Ingress `wiki` in the namespace `docs` publishes two Services for the host
+  `wiki.example.com`. It never worked: every request gets a `404`.
+
+  Find the causes, and repair the Ingress.
+
+  ## Requirements
+
+  - `wiki.example.com/` and the other paths go to the Service `wiki`
+  - `/files`, and every path below it such as `/files/2026`, go to the Service `files`
+  - Do not change the Services, the Deployments or the Ingress controller
+
+  The Ingress controller answers on port `30080` of the nodes, so you can test it on
+  `lab-cp`:
+
+  ```bash
+  curl -H 'Host: wiki.example.com' http://localhost:30080/
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: wiki.example.com sends each path to its Service
+    points: 6
+    node: lab-cp
+    expected: "/: wiki, /page: wiki, /files: files, /files/2026: files, other host: nothing"
+    run: |
+      get() { curl -s --max-time 3 -H "Host: $1" "http://10.110.0.11:30080$2" | grep -oxE 'wiki|files' || echo nothing; }
+      h=wiki.example.com
+      found="/: $(get $h /), /page: $(get $h /page), /files: $(get $h /files), /files/2026: $(get $h /files/2026), other host: $(get other.example.com /)"
+      echo "$found"
+      [ "$found" = '/: wiki, /page: wiki, /files: files, /files/2026: files, other host: nothing' ]
+  - name: The Ingress wiki does it, and the Services are the same
+    points: 3
+    node: lab-cp
+    expected: "class traefik, Service wiki on port 8080, Service files on port 80"
+    run: |
+      class=$(kubectl get ingress wiki -n docs -o json 2>/dev/null | jq -r '.spec.ingressClassName // .metadata.annotations["kubernetes.io/ingress.class"] // "not set"')
+      port() { kubectl get service "$1" -n docs -o json 2>/dev/null | jq -r '[.spec.ports[].port | tostring] | join(" and ")'; }
+      found="class ${class:-missing}, Service wiki on port $(port wiki), Service files on port $(port files)"
+      echo "$found"
+      [ "$found" = 'class traefik, Service wiki on port 8080, Service files on port 80' ]

@@ -1,0 +1,49 @@
+title: Find the container that uses the most memory
+domain: Application Observability and Maintenance
+minutes: 5
+lab: cluster
+topics: [application-monitoring]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `media` has 3 Pods, with 2 containers each. One of the 6
+  containers uses more memory than any other.
+
+  Find it, and write its Pod and its name in the file `/opt/top-container.txt` on
+  `lab-cp`, with a `/` between them.
+
+  ## Requirements
+
+  - `/opt/top-container.txt` has only one line, such as `encoder-1/worker`
+  - Do not change the Pods
+
+  You can use `sudo` to write the file.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: /opt/top-container.txt names the container that uses the most memory
+    points: 5
+    node: lab-cp
+    expected: "the name of the right container"
+    run: |
+      top=$(kubectl top pods -n media --containers --no-headers 2>/dev/null | sort -k4 -hr | awk 'NR==1 {print $1 "/" $2}')
+      [ -n "$top" ] || { echo 'kubectl top does not work'; exit 1; }
+      [ -f /opt/top-container.txt ] || { echo 'no file /opt/top-container.txt'; exit 1; }
+      got=$(tr -d ' \t\r' < /opt/top-container.txt | sed '/^$/d')
+      if [ "$got" = "$top" ]; then echo 'the name of the right container'; else echo "$(paste -sd' ' <<< "${got:-an empty file}"), but another container uses more"; exit 1; fi

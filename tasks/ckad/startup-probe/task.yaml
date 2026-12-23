@@ -1,0 +1,74 @@
+title: Give a slow application time to start
+domain: Application Observability and Maintenance
+minutes: 7
+lab: cluster
+topics: [probes-and-health-checks]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `reports` in the namespace `office` loads its data when it starts.
+  This takes up to 2 minutes, and only then it answers on port 8080, at the path
+  `/healthz`. Kubernetes restarts it before it is ready, again and again.
+
+  Give it the time it needs.
+
+  ## Requirements
+
+  - `reports` can take 2 minutes to start, and Kubernetes does not restart it
+  - After the start, the liveness probe works as it does now: do not change it
+  - The image and the command stay the same
+  - `reports` has 1 Pod ready, without restarts
+
+  This start takes about 40 seconds, so wait before you check.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: A startup probe gives the application 2 minutes
+    points: 4
+    node: lab-cp
+    expected: "a startup probe on 8080/healthz, 120 seconds or more"
+    run: |
+      probe=$(kubectl get deployment reports -n office -o json | jq -c '.spec.template.spec | . as $pod | .containers[0].startupProbe // empty') || exit 1
+      [ -n "$probe" ] || { echo 'no startup probe'; exit 1; }
+      what=$(jq -r 'if .httpGet then "\(.httpGet.port)\(.httpGet.path)" elif .tcpSocket then "port \(.tcpSocket.port)" elif .exec then "a command" else "something else" end' <<< "$probe")
+      seconds=$(jq -r '(.initialDelaySeconds // 0) + (.periodSeconds // 10) * (.failureThreshold // 3)' <<< "$probe")
+      if [ "$seconds" -ge 120 ]; then time='120 seconds or more'; else time="$seconds seconds"; fi
+      echo "a startup probe on $what, $time"
+      [ "$seconds" -ge 120 ]
+  - name: The liveness probe, the image and the command are the same
+    points: 2
+    node: lab-cp
+    expected: "probe on 8080/healthz every 5 seconds, 3 failures, command unchanged"
+    run: |
+      c=$(kubectl get deployment reports -n office -o json | jq -c '.spec.template.spec.containers[0]') || exit 1
+      [ -n "$(jq -r '.startupProbe // empty' <<< "$c")" ] || { echo 'no startup probe'; exit 1; }
+      found=$(jq -r '(.livenessProbe // {}) as $p | "probe on \($p.httpGet.port // "nothing")\($p.httpGet.path // "") every \($p.periodSeconds // 0) seconds, \($p.failureThreshold // 0) failures, command \(if .image == "busybox:1.37" and .command[0:2] == ["sh", "-c"] and (.command[2] | contains("sleep 40; mkdir -p /www")) and (($p.initialDelaySeconds // 0) == 0) then "unchanged" else "or delay changed" end)"' <<< "$c")
+      echo "$found"
+      [ "$found" = 'probe on 8080/healthz every 5 seconds, 3 failures, command unchanged' ]
+  - name: reports runs without restarts
+    points: 3
+    node: lab-cp
+    expected: "1 Pod ready, 0 restarts"
+    run: |
+      kubectl rollout status deployment/reports -n office --timeout=5s >/dev/null 2>&1 || { echo 'reports is not ready yet'; exit 1; }
+      found=$(kubectl get pods -n office -l app=reports -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)] | "\(map(select(.status.containerStatuses[0].ready and .status.containerStatuses[0].started)) | length) Pod ready, \(map(.status.containerStatuses[0].restartCount) | add // 0) restarts"')
+      page=$(curl -s --max-time 3 "http://$(kubectl get pods -n office -l app=reports -o jsonpath='{.items[0].status.podIP}'):8080/healthz")
+      [ "$page" = ok ] || { echo 'reports does not answer yet'; exit 1; }
+      echo "$found"
+      [ "$found" = '1 Pod ready, 0 restarts' ]
