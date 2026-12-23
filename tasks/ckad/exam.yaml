@@ -10,3 +10,12 @@ domains:
   Application Observability and Maintenance: 15
   Application Environment, Configuration and Security: 25
   Services and Networking: 20
+# What the browser of the real exam can open, in the order of the official page:
+# https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed
+docs:
+  - name: Kubernetes
+    url: https://kubernetes.io/docs/
+  - name: Kubernetes Blog
+    url: https://kubernetes.io/blog/
+  - name: Helm
+    url: https://helm.sh/docs/

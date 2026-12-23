@@ -65,6 +65,10 @@ pass: 66 # the percentage that passes the exam
 domains: # from the public curriculum, with the weights
   Application Design and Build: 20
   # ...
+docs: # what the browser of the real exam can open
+  - name: Kubernetes
+    url: https://kubernetes.io/docs/
+  # ...
 ```
 
 Every exam uses the same two nodes and the same cluster. The folder also gives the exam its own command, such as `seatrials ckad`, so its name can not be the one of another command. With more than one exam, `seatrials list` groups the tasks by exam.

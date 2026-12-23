@@ -20,6 +20,9 @@ func TestTasksAreValid(t *testing.T) {
 		t.Fatal("no tasks")
 	}
 	for _, x := range all {
+		if len(x.Exam.Docs) == 0 {
+			t.Errorf("%s: exam.yaml does not say what the exam can open", x.Exam.ID)
+		}
 		// The reader always knows where to work, as in the exam.
 		if !strings.HasPrefix(x.Statement, "## Node") || !strings.Contains(x.Statement, "seatrials ssh ") {
 			t.Errorf("%s: the statement does not start with the node to work on", x.ID)
@@ -70,6 +73,7 @@ checks: [{name: C, points: 1, node: n1, expected: x, run: "true"}]
 		"no topics":      {"topics: [storage]", "topics: []", "topic"},
 		"bad weights":    {"Storage: 40", "Storage: 30", "add up to 90"},
 		"bad pass":       {"pass: 66", "pass: 660", "percentage"},
+		"bad site":       {"pass: 66", "pass: 66\ndocs: [{name: Helm, url: helm.sh}]", "https url"},
 		"exam no name":   {"name: A\n", "", "name and title"},
 	}
 	for name, c := range cases {

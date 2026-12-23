@@ -225,6 +225,33 @@ func TestSolutionInsideTheView(t *testing.T) {
 	expect("new attempt", send(tick(time.Now())), false)
 }
 
+func TestDocsInsideTheView(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}},
+		Exam: &task.Exam{Name: "CKA", Docs: []task.Doc{{Name: "Helm", URL: "https://helm.sh/docs/"}}}}
+	if err := store.Save(&state.State{Task: &state.Attempt{ID: "demo", StartedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {},
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
+	m.load()
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	d := tea.KeyPressMsg{Code: 'd', Text: "d"}
+	if s := send(tea.WindowSizeMsg{Width: 80, Height: 30}); !strings.Contains(s, "d allowed docs") {
+		t.Errorf("the key does not show:\n%s", s)
+	}
+	if s := send(d); !strings.Contains(s, "https://helm.sh/docs/") || !strings.Contains(s, "open in the CKA") || strings.Contains(s, "Do it.") {
+		t.Errorf("the sites do not show in place of the task:\n%s", s)
+	}
+	if s := send(d); strings.Contains(s, "helm.sh") || !strings.Contains(s, "Do it.") {
+		t.Errorf("the task is not back:\n%s", s)
+	}
+}
+
 func TestMarkdownForTheTerminal(t *testing.T) {
 	source := "# Title\n\nRun `ls`:\n\n## Part\n\n```bash\n# look\nkubectl get pods -n shop \\\n  --as=<user> 'a b'\n```\n\n```yaml\nkey: value\n```\n\n- one\n- two\n"
 	for _, style := range []string{"dark", "light"} {

@@ -24,6 +24,10 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 - Some tasks are in both exams. They have one result, so what you solve for the CKA is solved for the CKAD too.
 - `seatrials reset --progress` deletes your best results.
 
+## What you can open
+
+In the real exam, the browser opens only a few sites. Press `d` in a task to see them, with their links, and press it again to go back. To practice as in the exam, use only those.
+
 ## The mock exam
 
 `seatrials cka --exam` draws 10 tasks of up to 15 minutes. Each domain gets as many as its weight in the exam, and the time is the sum of the times of the tasks.
@@ -34,6 +38,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 | `n`, `p` | Go to the next task, or to the previous one |
 | `l` | Show all the tasks, to go to any of them |
 | `m` | Mark a task for later |
+| `d` | Show the sites that the real exam can open |
 | `e` | End the exam, and see your score and the checks that failed |
 
 - The clock stops while the tool changes to another task, for 1 to 3 minutes.
