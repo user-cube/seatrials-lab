@@ -1,0 +1,72 @@
+title: Give an application the right ServiceAccount
+domain: Application Environment, Configuration and Security
+minutes: 7
+lab: cluster
+topics: [service-accounts, access-and-admission-control]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `inventory` in the namespace `tools` follows the list of the
+  Services of its namespace. The cluster refuses its requests, so its Pod stops
+  again and again.
+
+  One of the ServiceAccounts that already exist in `tools` has the permissions it
+  needs, and no others. Find it, and use it.
+
+  ## Requirements
+
+  - `inventory` has 1 Pod ready, and its log shows the Services of `tools`
+  - It uses the ServiceAccount that can read the Services of `tools`, and nothing more
+  - Do not create or change a ServiceAccount, a Role or a RoleBinding
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: inventory runs, and shows the Services
+    points: 4
+    node: lab-cp
+    expected: "1 Pod ready, shows stock and store"
+    run: |
+      kubectl rollout status deployment/inventory -n tools --timeout=5s >/dev/null 2>&1 || { echo 'inventory is not ready'; exit 1; }
+      ready=$(kubectl get deployment inventory -n tools -o jsonpath='{.status.readyReplicas}')
+      log=$(kubectl logs -n tools deploy/inventory 2>/dev/null | awk '$1 == "stock" || $1 == "store" {print $1}' | sort -u | paste -sd, - | sed 's/,/ and /')
+      echo "${ready:-0} Pod ready, shows ${log:-nothing}"
+      [ "${ready:-0} Pod ready, shows $log" = '1 Pod ready, shows stock and store' ]
+  - name: Its ServiceAccount can read the Services, and nothing more
+    points: 4
+    node: lab-cp
+    expected: "can list services, can not delete them, can not list pods"
+    run: |
+      sa=$(kubectl get deployment inventory -n tools -o jsonpath='{.spec.template.spec.serviceAccountName}') || exit 1
+      can() { if kubectl auth can-i "$1" "$2" -n tools --as="system:serviceaccount:tools:${sa:-default}" >/dev/null 2>&1; then echo can; else echo 'can not'; fi; }
+      found="$(can list services) list services, $(can delete services) delete them, $(can list pods) list pods"
+      echo "$found"
+      [ "$found" = 'can list services, can not delete them, can not list pods' ]
+  - name: The permissions are the same, and inventory uses one of the accounts
+    points: 2
+    node: lab-cp
+    expected: "same Roles, 3 RoleBindings, a robot account"
+    run: |
+      rules=$(kubectl get roles -n tools -o json | jq -r '[.items[] | "\(.metadata.name): \(.rules[] | (.verbs | join(",")) + " " + (.resources | join(",")))"] | sort | join("; ")')
+      if [ "$rules" = 'keeper: * services,pods; reader: get,list,watch services; watcher: get,list,watch pods' ]; then roles='same Roles'; else roles='other Roles'; fi
+      bindings=$(kubectl get rolebindings -n tools -o json | jq -r '[.items[] | select((.subjects | length) == 1 and .subjects[0].kind == "ServiceAccount") | .subjects[0].name] | unique | length')
+      sa=$(kubectl get deployment inventory -n tools -o jsonpath='{.spec.template.spec.serviceAccountName}')
+      case "$sa" in robot-[123]) who='a robot account' ;; *) who="the account ${sa:-default}" ;; esac
+      found="$roles, $bindings RoleBindings, $who"
+      echo "$found"
+      [ "$found" = 'same Roles, 3 RoleBindings, a robot account' ]

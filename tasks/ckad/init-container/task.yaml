@@ -1,0 +1,62 @@
+title: Write a page before the web server starts
+domain: Application Design and Build
+minutes: 8
+lab: cluster
+topics: [multi-container-pods]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The 2 Pods of the Deployment `site` in the namespace `web` serve the same page.
+  Each Pod should serve a page with its own name, so that you can tell them apart.
+
+  Add an init container called `page` that writes the page.
+
+  ## Requirements
+
+  - Each Pod answers on port 80 with only its name, such as `site-7c9d5b8f6-abcde`
+  - The init container `page` has the image `busybox:1.37`
+  - The container `nginx` keeps its image, and has no command
+  - `site` has 2 Pods ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Each Pod answers with its own name
+    points: 5
+    node: lab-cp
+    expected: "2 Pods, 2 with their name"
+    run: |
+      kubectl rollout status deployment/site -n web --timeout=5s >/dev/null 2>&1 || { echo 'site is still rolling out'; exit 1; }
+      pods=0 right=0
+      while read -r name ip; do
+        pods=$((pods + 1))
+        [ "$(curl -s --max-time 3 "http://$ip/")" = "$name" ] && right=$((right + 1))
+      done < <(kubectl get pods -n web -l app=site -o json | jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.status.podIP)"')
+      echo "$pods Pods, $right with their name"
+      [ "$pods $right" = '2 2' ]
+  - name: The init container page writes it
+    points: 3
+    node: lab-cp
+    expected: "page of busybox:1.37 finishes, then nginx:alpine without a command"
+    run: |
+      pod=$(kubectl get deployment site -n web -o json | jq '.spec.template.spec') || exit 1
+      init=$(jq -r '(.initContainers // [])[] | select(.name == "page") | "page of \(.image) \(if .restartPolicy == "Always" then "keeps running" else "finishes" end)"' <<< "$pod")
+      main=$(jq -r '.containers | if length == 1 then .[0] | "\(.image) \(if .command or .args or .lifecycle then "with" else "without" end) a command" else "\(length) containers" end' <<< "$pod")
+      found="${init:-no init container page}, then $main"
+      echo "$found"
+      [ "$found" = 'page of busybox:1.37 finishes, then nginx:alpine without a command' ]

@@ -1,0 +1,72 @@
+title: Limit what a container can do
+domain: Application Environment, Configuration and Security
+minutes: 8
+lab: cluster
+topics: [application-security]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `clock` in the namespace `secure` runs as `root`, with more
+  rights than it needs. It only writes the time in the file `/tmp/time`, every
+  2 seconds.
+
+  Change the Deployment, so that its container can do nothing more than that.
+
+  ## Requirements
+
+  - The container runs as the user `1000`
+  - It has no Linux capabilities, and it can not get more privileges
+  - Its root filesystem is read-only, but it can still write in `/tmp`
+  - `clock` has 1 Pod ready, with the same image and command
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The container runs as the user 1000
+    points: 2
+    node: lab-cp
+    expected: "user 1000, 1 Pod ready"
+    run: |
+      user=$(kubectl exec -n secure deploy/clock -- id -u 2>/dev/null)
+      d=$(kubectl get deployment clock -n secure -o json) || exit 1
+      ready=$(jq -r 'if .status.updatedReplicas == 1 and .status.replicas == 1 then .status.readyReplicas // 0 else 0 end' <<< "$d")
+      echo "user ${user:-unknown}, $ready Pod ready"
+      [ "$user, $ready" = '1000, 1' ]
+  - name: It has no capabilities, and can not get more privileges
+    points: 3
+    node: lab-cp
+    expected: "no capabilities, no new privileges"
+    run: |
+      status=$(kubectl exec -n secure deploy/clock -- cat /proc/1/status 2>/dev/null) || { echo 'the container does not run'; exit 1; }
+      caps=$(awk '/^CapBnd:/ {print $2}' <<< "$status")
+      more=$(awk '/^NoNewPrivs:/ {print $2}' <<< "$status")
+      if [[ $caps =~ ^0+$ ]]; then a='no capabilities'; else a='some capabilities'; fi
+      if [ "$more" = 1 ]; then b='no new privileges'; else b='it can get new privileges'; fi
+      echo "$a, $b"
+      [ "$a, $b" = 'no capabilities, no new privileges' ]
+  - name: Only /tmp can change, and it has the time
+    points: 3
+    node: lab-cp
+    expected: "root filesystem read-only, /tmp/time is new"
+    run: |
+      root=$(kubectl get deployment clock -n secure -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}') || exit 1
+      if [ "$root" = true ]; then a='read-only'; else a='writable'; fi
+      age=$(kubectl exec -n secure deploy/clock -- sh -c 'echo $(( $(date +%s) - $(date -r /tmp/time +%s) ))' 2>/dev/null)
+      if [ -n "$age" ] && [ "$age" -le 15 ]; then b='/tmp/time is new'; else b='/tmp/time does not change'; fi
+      echo "root filesystem $a, $b"
+      [ "$a, $b" = 'read-only, /tmp/time is new' ]

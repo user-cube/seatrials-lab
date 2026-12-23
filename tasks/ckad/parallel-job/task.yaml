@@ -1,0 +1,57 @@
+title: Share the work of a Job between Pods
+domain: Application Design and Build
+minutes: 7
+lab: cluster
+topics: [workload-resources]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  A video has 6 frames, with the numbers 0 to 5. Create a Job called `render` in the
+  namespace `studio`, where each Pod works on one frame.
+
+  Kubernetes can give each Pod of a Job its own number. Use it.
+
+  ## Requirements
+
+  - `render` uses the image `busybox:1.37`
+  - It needs 6 Pods to finish, and 3 of them run at the same time
+  - Each Pod prints `frame` and its number, such as `frame 0`, and then waits 5 seconds
+  - The Job is complete, and each number from 0 to 5 was printed
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: render shares the work between its Pods
+    points: 4
+    node: lab-cp
+    expected: "busybox:1.37, 6 Pods, 3 at the same time, with numbers"
+    run: |
+      job=$(kubectl get job render -n studio -o json 2>/dev/null) || { echo 'no Job render'; exit 1; }
+      found=$(jq -r '.spec | "\(.template.spec.containers[0].image), \(.completions // 1) Pods, \(.parallelism // 1) at the same time, \(if .completionMode == "Indexed" then "with" else "without" end) numbers"' <<< "$job")
+      echo "$found"
+      [ "$found" = 'busybox:1.37, 6 Pods, 3 at the same time, with numbers' ]
+  - name: The Job is complete, and each frame was printed
+    points: 5
+    node: lab-cp
+    expected: "complete: frame 0, frame 1, frame 2, frame 3, frame 4, frame 5"
+    run: |
+      job=$(kubectl get job render -n studio -o json 2>/dev/null) || { echo 'no Job render'; exit 1; }
+      state=$(jq -r 'if any(.status.conditions[]?; .type == "Complete" and .status == "True") then "complete" elif any(.status.conditions[]?; .type == "Failed" and .status == "True") then "failed" else "not complete yet" end' <<< "$job")
+      frames=$(kubectl logs -n studio -l job-name=render --tail=-1 --max-log-requests=20 2>/dev/null | sort -u | paste -sd, - | sed 's/,/, /g')
+      echo "$state: ${frames:-no frames}"
+      [ "$state: $frames" = 'complete: frame 0, frame 1, frame 2, frame 3, frame 4, frame 5' ]

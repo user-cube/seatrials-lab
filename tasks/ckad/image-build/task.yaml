@@ -1,0 +1,74 @@
+title: Build an image and save it in a file
+domain: Application Design and Build
+minutes: 7
+lab: cluster
+topics: [container-images]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/site` on `lab-cp` has the `Dockerfile` of a small website.
+  `podman` is installed on `lab-cp`, and it has the same commands as `docker`.
+
+  Build the image, and save it in a file for another team.
+
+  ## Requirements
+
+  - The image is called `site`, with the tag `1.4`
+  - Its containers run as the user `1000`, not as `root`
+  - The build argument `VERSION` of the `Dockerfile` has the value `1.4`
+  - The file `/opt/site.tar` on `lab-cp` has the image, in the format `oci-archive`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The file has the image site:1.4
+    points: 3
+    node: lab-cp
+    expected: "the image site:1.4"
+    run: |
+      f=/opt/site.tar
+      [ -f $f ] || { echo "no file $f"; exit 1; }
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'the file is not an oci-archive'; exit 1; }
+      name=$(jq -r '.manifests[0].annotations["org.opencontainers.image.ref.name"] // "without a name"' <<< "$index")
+      name=${name##*/}
+      echo "the image $name"
+      [ "$name" = site:1.4 ]
+  - name: Its containers run as the user 1000
+    points: 3
+    node: lab-cp
+    expected: "user 1000"
+    run: |
+      f=/opt/site.tar
+      blob() { tar -xOf $f "blobs/${1/://}" 2>/dev/null || tar -xOf $f "./blobs/${1/://}"; }
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'no image in /opt/site.tar'; exit 1; }
+      config=$(blob "$(blob "$(jq -r '.manifests[0].digest' <<< "$index")" | jq -r .config.digest)")
+      user=$(jq -r '.config.User // ""' <<< "$config")
+      echo "user ${user:-root}"
+      [ "${user%%:*}" = 1000 ]
+  - name: The image was built with VERSION 1.4
+    points: 2
+    node: lab-cp
+    expected: "VERSION=1.4"
+    run: |
+      f=/opt/site.tar
+      blob() { tar -xOf $f "blobs/${1/://}" 2>/dev/null || tar -xOf $f "./blobs/${1/://}"; }
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'no image in /opt/site.tar'; exit 1; }
+      config=$(blob "$(blob "$(jq -r '.manifests[0].digest' <<< "$index")" | jq -r .config.digest)")
+      version=$(jq -r '.config.Env[]? | select(startswith("VERSION="))' <<< "$config")
+      echo "${version:-no VERSION}"
+      [ "$version" = VERSION=1.4 ]
