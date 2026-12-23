@@ -227,7 +227,7 @@ func TestSolutionInsideTheView(t *testing.T) {
 
 func TestDocsInsideTheView(t *testing.T) {
 	store := state.Store{Dir: t.TempDir()}
-	x := &task.Task{ID: "demo", Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}},
+	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}},
 		Exam: &task.Exam{Name: "CKA", Docs: []task.Doc{{Name: "Helm", URL: "https://helm.sh/docs/"}}}}
 	if err := store.Save(&state.State{Task: &state.Attempt{ID: "demo", StartedAt: time.Now()}}); err != nil {
 		t.Fatal(err)
