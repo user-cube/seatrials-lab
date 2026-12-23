@@ -159,6 +159,19 @@ func Statement(t *task.Task, style string, width int) string {
 		"\n\n" + Markdown(t.Statement, style, width)
 }
 
+// Docs renders the sites that the browser of the real exam can open.
+func Docs(e *task.Exam, width int) string {
+	var b strings.Builder
+	b.WriteString(box(width).Render(bold.Render("What you can open in the "+e.Name)) + "\n\n")
+	for _, d := range e.Docs {
+		b.WriteString("  " + bold.Render(d.Name) + "\n  " + cyan.Render(d.URL) + "\n\n")
+	}
+	b.WriteString(faint.PaddingLeft(2).Width(min(width, maxWidth)).Render(
+		"You can use the search of kubernetes.io, but not open results from other sites. " +
+			"Each task of the exam also has its own links, in the Quick Reference box."))
+	return b.String()
+}
+
 func scoreColor(got, total int) lipgloss.Style {
 	switch {
 	case got == total:

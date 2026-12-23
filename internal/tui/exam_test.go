@@ -18,7 +18,7 @@ import (
 func examTest(t *testing.T, oneWay bool) (open func(width int) examModel, saved func() *state.State) {
 	t.Helper()
 	store := state.Store{Dir: t.TempDir()}
-	x := &task.Exam{ID: "cka", Name: "CKA", Domains: map[string]int{"Storage": 100}}
+	x := &task.Exam{ID: "cka", Name: "CKA", Domains: map[string]int{"Storage": 100}, Docs: []task.Doc{{Name: "Helm", URL: "https://helm.sh/docs/"}}}
 	var all []*task.Task
 	for _, id := range []string{"secret-a", "secret-b", "secret-c"} {
 		all = append(all, &task.Task{ID: id, Title: "Secret title", Domain: "Storage", Minutes: 10, Statement: "Do the thing.", Exam: x})
@@ -107,6 +107,23 @@ func TestExamTask(t *testing.T) {
 		has(t, next.(examModel), "Do the thing.", "14:00 left", "25% of the exam")
 	}
 
+	// The sites that the exam can open take the place of the task or the list.
+	for _, width := range []int{40, 80, 160} {
+		docs, quit := press(open(width), 'l', 'd')
+		if quit || docs.listing {
+			t.Error("d does not open the sites from the list")
+		}
+		has(t, docs, "https://helm.sh/docs/", "d back to the task")
+		for _, key := range []rune{'d', 'q', tea.KeyEnter} {
+			back, quit := press(docs, key)
+			if quit {
+				t.Errorf("%q closes the exam", key)
+			}
+			has(t, back, "Do the thing.")
+		}
+	}
+	has(t, open(80), "e end", "q close")
+
 	// The list marks a task and goes to another one. It asks nothing.
 	list, _ := press(open(100), 'l')
 	has(t, list, "Task 1", "open for 05:00", "open now", "not open yet", "Storage")
@@ -135,7 +152,7 @@ func TestExamTask(t *testing.T) {
 	for _, waiting := range []bool{false, true} {
 		narrow := open(80)
 		narrow.exam.Waiting = waiting
-		has(t, narrow, "p previous", "n next", "l tasks", "m mark", "e end", "q close")
+		has(t, narrow, "p prev", "n next", "l tasks", "m mark", "e end", "q close")
 	}
 	first := open(120)
 	first.exam.At = 0

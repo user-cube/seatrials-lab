@@ -43,6 +43,8 @@ type examModel struct {
 	// listing shows the tasks of the exam in place of the text.
 	listing  bool
 	selected int
+	// docs shows what the real exam can open in place of the text.
+	docs bool
 
 	// asking is the action that waits for a yes.
 	asking, action ExamAction
@@ -165,7 +167,7 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "q", "esc":
-		if m.listing {
+		if m.listing || m.docs {
 			m.show(false)
 			return m, nil
 		}
@@ -175,6 +177,12 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "l":
 		m.show(!m.listing)
+		return m, nil
+	case "d":
+		open := !m.docs
+		m.show(false)
+		m.docs = open
+		m.layout()
 		return m, nil
 	case "m":
 		if m.exam.OneWay {
@@ -218,6 +226,8 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case m.listing:
 			m.action, m.to = ExamGo, m.selected
 			return m, tea.Quit
+		case m.docs:
+			m.show(false)
 		case m.exam.Waiting:
 			m.now = time.Now()
 			return m, m.change(func(st *state.State) {
@@ -257,7 +267,7 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // show opens or closes the list of tasks.
 func (m *examModel) show(list bool) {
-	m.listing, m.selected = list, m.exam.At
+	m.listing, m.docs, m.selected = list, false, m.exam.At
 	m.layout()
 	if !list {
 		m.body.GotoTop()
@@ -288,6 +298,9 @@ func (m *examModel) layout() {
 }
 
 func (m examModel) content() string {
+	if m.docs {
+		return Docs(m.task.Exam, m.width)
+	}
 	if m.exam.Waiting {
 		title := fmt.Sprintf("Task %d is ready.", m.exam.At+1)
 		text := "Press Enter to read it. The clock starts at that moment."
@@ -373,6 +386,8 @@ func (m examModel) View() tea.View {
 	}
 	var keys []string
 	switch {
+	case m.docs:
+		keys = []string{key("d", "back to the task")}
 	case m.listing && m.exam.OneWay:
 		keys = []string{key("l", "back to the task")}
 	case m.listing:
@@ -383,13 +398,13 @@ func (m examModel) View() tea.View {
 		}
 		if !m.exam.OneWay {
 			if place > 0 {
-				keys = append(keys, key("p", label("previous task", "previous")))
+				keys = append(keys, key("p", label("previous task", "prev")))
 			}
 			keys = append(keys, key("n", label("next task", "next")), key("l", label("all tasks", "tasks")), key("m", "mark"))
 		} else if !m.exam.Waiting {
 			keys = append(keys, key("n", "hand in"), key("l", label("all tasks", "tasks")))
 		}
-		keys = append(keys, key("e", label("end the exam", "end")), key("q", "close"))
+		keys = append(keys, key("d", "docs"), key("e", label("end the exam", "end")), key("q", "close"))
 	}
 	help := strings.Join(keys, "   ")
 	if !m.body.AtBottom() {
@@ -530,6 +545,12 @@ func ExamIntro(x *task.Exam, e, last *state.Exam) string {
 			continue
 		}
 		b.WriteString("  " + faint.Render("·") + " " + text + "\n")
+	}
+	if len(x.Docs) > 0 {
+		fmt.Fprintf(&b, "\n  %s\n", bold.Render("What you can open, as in the real exam"))
+		for _, d := range x.Docs {
+			fmt.Fprintf(&b, "  %s %-16s %s\n", faint.Render("·"), d.Name, cyan.Render(d.URL))
+		}
 	}
 	if last != nil && last.ID == e.ID && !last.Running() {
 		fmt.Fprintf(&b, "\n  %s\n", faint.Render(fmt.Sprintf("Your last one: %d%%, with %d tasks", last.Score(), len(last.Tasks))))

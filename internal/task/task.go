@@ -28,8 +28,16 @@ type Exam struct {
 	Pass int `yaml:"pass"`
 	// Domains of the curriculum and their weight in the exam.
 	Domains map[string]int `yaml:"domains"`
+	// Docs are the sites that the browser of the real exam can open.
+	Docs []Doc `yaml:"docs"`
 	// place of each domain in exam.yaml, for the order of the tasks.
 	place map[string]int
+}
+
+// Doc is a site with documentation.
+type Doc struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
 }
 
 // Task is one exercise.
@@ -253,6 +261,11 @@ func loadExam(fsys fs.FS, id string) (*Exam, error) {
 		return nil, fmt.Errorf("pass must be a percentage, not %d", e.Pass)
 	case total != 100:
 		return nil, fmt.Errorf("the weights of the domains add up to %d, not 100", total)
+	}
+	for _, d := range e.Docs {
+		if d.Name == "" || !strings.HasPrefix(d.URL, "https://") {
+			return nil, fmt.Errorf("each site in docs needs a name and an https url, not %q and %q", d.Name, d.URL)
+		}
 	}
 	return e, nil
 }

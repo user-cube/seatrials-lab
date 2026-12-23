@@ -9,3 +9,14 @@ domains:
   Services and Networking: 20
   Storage: 10
   Troubleshooting: 30
+# What the browser of the real exam can open, in the order of the official page:
+# https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed
+docs:
+  - name: Kubernetes
+    url: https://kubernetes.io/docs/
+  - name: Kubernetes Blog
+    url: https://kubernetes.io/blog/
+  - name: Helm
+    url: https://helm.sh/docs/
+  - name: Gateway API
+    url: https://gateway-api.sigs.k8s.io/

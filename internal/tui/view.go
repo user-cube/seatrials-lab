@@ -46,6 +46,8 @@ type model struct {
 	// solution shows the solution in place of the task. An unsolved task
 	// asks first.
 	solution, asking bool
+	// docs shows what the real exam can open in place of the task.
+	docs bool
 }
 
 // View shows the current task until the user closes it. It reads the state
@@ -92,11 +94,11 @@ func (m *model) load() bool {
 	before := m.attempt
 	m.err, m.attempt = nil, st.Task
 	if st.Task == nil {
-		m.task, m.solution, m.asking = nil, false, false
+		m.task, m.solution, m.asking, m.docs = nil, false, false, false
 		return before != nil
 	}
 	if before == nil || !before.StartedAt.Equal(st.Task.StartedAt) {
-		m.solution, m.asking = false, false
+		m.solution, m.asking, m.docs = false, false, false
 	}
 	if m.task == nil || m.task.ID != st.Task.ID {
 		m.task, m.err = m.find(st.Task)
@@ -131,7 +133,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case doneMsg:
 		m.checking, m.checkErr, m.now = false, msg.err, time.Now()
-		m.solution = false
+		m.solution, m.docs = false, false
 		m.load()
 		m.layout()
 		m.body.GotoTop()
@@ -158,6 +160,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.asking = true
 			default:
 				m.showSolution(true)
+			}
+			return m, nil
+		case "d":
+			if m.task != nil {
+				m.solution, m.docs = false, !m.docs
+				m.layout()
+				m.body.GotoTop()
 			}
 			return m, nil
 		case "q", "esc", "ctrl+c":
@@ -188,7 +197,7 @@ func (m model) canShowSolution() bool {
 }
 
 func (m *model) showSolution(show bool) {
-	m.solution = show
+	m.solution, m.docs = show, false
 	m.layout()
 	m.body.GotoTop()
 }
@@ -210,6 +219,9 @@ func (m model) content() string {
 		return "  " + m.err.Error()
 	case m.task == nil:
 		return "  No task in progress. Start one with: seatrials start <task>"
+	}
+	if m.docs {
+		return Docs(m.task.Exam, m.width)
 	}
 	if m.solution {
 		return Markdown(m.task.Explanation, m.style, m.width)
@@ -279,6 +291,12 @@ func (m model) View() tea.View {
 		help += key("s", "back to the task") + "   "
 	} else if m.canShowSolution() {
 		help += key("s", "solution") + "   "
+	}
+	switch {
+	case m.docs:
+		help += key("d", "back to the task") + "   "
+	case m.task != nil:
+		help += key("d", "allowed docs") + "   "
 	}
 	help += key("↑↓", "scroll") + "   " + key("q", "close")
 	if !m.body.AtBottom() {
