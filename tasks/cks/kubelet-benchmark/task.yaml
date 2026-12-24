@@ -1,0 +1,72 @@
+title: Correct a kubelet that fails the CIS Benchmark
+domain: Cluster Setup
+minutes: 8
+lab: cluster
+topics: [cis-benchmarks]
+
+statement: |
+  ## Node
+
+  Work on `lab-w1`.
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  The kubelet of `lab-w1` answers requests from anybody. `kube-bench` is
+  installed there, and compares the node with the CIS Benchmark:
+
+  ```bash
+  sudo kube-bench run --targets node --benchmark cis-2.0
+  ```
+
+  Correct the kubelet, so that these checks pass: `4.1.9`, `4.2.1`, `4.2.2` and
+  `4.2.4`.
+
+  ## Requirements
+
+  - `kube-bench` shows `[PASS]` for the four checks
+  - The kubelet runs with the new configuration, and `lab-w1` is `Ready`
+
+  You can leave the other checks as they are.
+
+setup:
+  - nodes: [lab-w1]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The four checks of kube-bench pass
+    points: 4
+    node: lab-w1
+    expected: "4.1.9 PASS, 4.2.1 PASS, 4.2.2 PASS, 4.2.4 PASS"
+    run: |
+      found=$(kube-bench run --targets node --benchmark cis-2.0 2>/dev/null | sed -nE 's/^\[([A-Z]+)\] (4\.1\.9|4\.2\.1|4\.2\.2|4\.2\.4) .*/\2 \1/p' | sort -uV | paste -sd, - | sed 's/,/, /g')
+      echo "${found:-kube-bench shows nothing}"
+      [ "$found" = '4.1.9 PASS, 4.2.1 PASS, 4.2.2 PASS, 4.2.4 PASS' ]
+  - name: The kubelet refuses requests without a credential
+    points: 3
+    node: lab-w1
+    expected: "port 10250 answers 401, port 10255 is closed"
+    run: |
+      code=$(curl -sk -m 5 -o /dev/null -w '%{http_code}' https://127.0.0.1:10250/pods)
+      if curl -s -m 5 -o /dev/null http://127.0.0.1:10255/pods; then open='is open'; else open='is closed'; fi
+      found="port 10250 answers $code, port 10255 $open"
+      echo "$found"
+      [ "$found" = 'port 10250 answers 401, port 10255 is closed' ]
+  - name: The kubelet runs with the new configuration
+    points: 3
+    node: lab-cp
+    expected: "lab-w1 Ready, anonymous false, authorization Webhook"
+    run: |
+      ready=$(kubectl get node lab-w1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+      if [ "$ready" = True ]; then ready=Ready; else ready='not Ready'; fi
+      config=$(kubectl get --raw /api/v1/nodes/lab-w1/proxy/configz 2>/dev/null | jq -r '.kubeletconfig | "anonymous \(.authentication.anonymous.enabled), authorization \(.authorization.mode)"')
+      found="lab-w1 $ready, ${config:-no configuration}"
+      echo "$found"
+      [ "$found" = 'lab-w1 Ready, anonymous false, authorization Webhook' ]

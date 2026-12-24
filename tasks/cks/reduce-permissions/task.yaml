@@ -1,0 +1,79 @@
+title: Take away the permissions that nobody needs
+domain: Cluster Hardening
+minutes: 8
+lab: cluster
+topics: [role-based-access-control, service-account-permissions]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The ServiceAccount `deployer` in the namespace `ci` only updates the images of
+  the Deployments in the namespace `shop`. But it can do anything in the
+  cluster, and it gets its permissions in more than one place.
+
+  Give it only what it needs.
+
+  ## Requirements
+
+  - `deployer` can `get`, `list` and `patch` the Deployments of `shop`
+  - It can do nothing else in `shop`, and nothing in the other namespaces or in the cluster
+  - The Roles that come with Kubernetes, such as `cluster-admin` and `edit`, stay the same
+
+  You can change or delete everything else that gives permissions to `deployer`.
+  Nothing else uses it.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: In shop, deployer can only do its work
+    points: 5
+    node: lab-cp
+    expected: "deployments: get list patch; pods: none; secrets: none"
+    run: |
+      kubectl get serviceaccount deployer -n ci >/dev/null 2>&1 || { echo 'no ServiceAccount deployer'; exit 1; }
+      can() {
+        list=''
+        for verb in get list watch create update patch delete; do
+          if kubectl auth can-i "$verb" "$1" -n shop --as=system:serviceaccount:ci:deployer >/dev/null 2>&1; then list="$list $verb"; fi
+        done
+        echo "${1%%.*}:${list:- none}"
+      }
+      found="$(can deployments.apps); $(can pods); $(can secrets)"
+      echo "$found"
+      [ "$found" = 'deployments: get list patch; pods: none; secrets: none' ]
+  - name: Outside shop, deployer can do nothing
+    points: 5
+    node: lab-cp
+    expected: "none"
+    run: |
+      kubectl get clusterrole cluster-admin edit >/dev/null 2>&1 || { echo 'a ClusterRole of Kubernetes is missing'; exit 1; }
+      list=''
+      while read -r verb what where; do
+        if kubectl auth can-i "$verb" "$what" $where --as=system:serviceaccount:ci:deployer >/dev/null 2>&1; then list="$list; $verb $what $where"; fi
+      done <<'EOF'
+      patch deployments.apps -n=default
+      get deployments.apps -n=ci
+      list deployments.apps -A
+      get secrets -n=ci
+      create pods -n=ci
+      get secrets -n=kube-system
+      list nodes
+      create clusterrolebindings.rbac.authorization.k8s.io
+      EOF
+      list=${list#; }
+      echo "${list:-none}"
+      [ -z "$list" ]

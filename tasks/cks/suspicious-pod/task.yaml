@@ -1,0 +1,71 @@
+title: Find the Pod that reads what it should not
+domain: Monitoring, Logging and Runtime Security
+minutes: 6
+lab: cluster
+topics: [threat-detection, behavioral-analytics]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-w1`, and on `lab-cp` for `kubectl`.
+
+  ```bash
+  seatrials ssh lab-w1
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `prod` has the Deployments `api`, `cache` and `report`. Falco runs
+  on `lab-w1`, and says that a container there reads the file `/etc/shadow` again
+  and again. Falco writes its alerts in the journal of the service
+  `falco-modern-bpf`.
+
+  Find which Deployment does it, and stop it.
+
+  ## Requirements
+
+  - The file `/opt/alert.txt` on `lab-w1` has one alert of Falco about this container, with the whole line
+  - The Deployment that reads `/etc/shadow` has 0 replicas
+  - The other two still have 1 Pod ready
+
+setup:
+  - nodes: [lab-w1]
+    script: falco.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: wait.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: alert.sh
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: alert.txt has an alert about the file
+    points: 4
+    node: lab-w1
+    expected: "1 alert about /etc/shadow, with the Pod"
+    run: |
+      [ -f /opt/alert.txt ] || { echo 'no file /opt/alert.txt'; exit 1; }
+      lines=$(grep -c . /opt/alert.txt)
+      good=$(grep -cE 'Sensitive file opened.*file=/etc/shadow.*k8s_pod_name=(api|cache|report)-.*k8s_ns_name=prod' /opt/alert.txt)
+      if [ "$lines $good" = '1 1' ]; then echo '1 alert about /etc/shadow, with the Pod'; else echo "$lines lines, $good with the right alert"; exit 1; fi
+  - name: Only the right Deployment is stopped
+    points: 6
+    node: lab-cp
+    expected: "the bad one 0, the others 1 and 1"
+    run: |
+      all=$(kubectl get deployments api cache report -n prod -o json 2>/dev/null)
+      [ "$(jq '.items | length' <<< "$all")" = 3 ] || { echo 'a Deployment is missing'; exit 1; }
+      bad='' others=''
+      for d in api cache report; do
+        n=$(jq -r --arg d $d '.items[] | select(.metadata.name == $d) | if .spec.replicas == 0 then (.status.replicas // 0) else (.status.readyReplicas // 0) end' <<< "$all")
+        if jq -r --arg d $d '.items[] | select(.metadata.name == $d) | .spec.template.spec.containers[0].env[0].value' <<< "$all" | base64 -d | grep -q shadow; then bad=$n; else others="$others $n"; fi
+      done
+      read -r a b <<< "$others"
+      found="the bad one $bad, the others $a and $b"
+      echo "$found"
+      [ "$found" = 'the bad one 0, the others 1 and 1' ]

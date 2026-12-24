@@ -3,6 +3,10 @@ domain: Services and Networking
 minutes: 9
 lab: cluster
 topics: [network-policies]
+also:
+  cks:
+    domain: Cluster Setup
+    topics: [cluster-network-policies]
 
 statement: |
   ## Node

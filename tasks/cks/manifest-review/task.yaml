@@ -1,0 +1,62 @@
+title: Correct a manifest before it goes to the cluster
+domain: Supply Chain Security
+minutes: 8
+lab: cluster
+topics: [static-analysis]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The file `/opt/manifests/web.yaml` has a Deployment that nobody has created yet.
+  `kube-linter` is installed on `lab-cp`, and finds the problems of a file
+  without a cluster:
+
+  ```bash
+  kube-linter lint /opt/manifests/web.yaml
+  ```
+
+  Correct the file. Do not create the Deployment.
+
+  ## Requirements
+
+  - `kube-linter` finds no errors in the file, with its normal checks
+  - The container can not control the node: it is not privileged, and does not have the socket of containerd
+  - The Deployment is still `web` in the namespace `front`, with 1 replica and the image `nginxinc/nginx-unprivileged:1.29-alpine`
+  - Do not turn off a check with an annotation
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: kube-linter finds no errors
+    points: 6
+    node: lab-cp
+    expected: "0 errors"
+    run: |
+      grep -q ignore-check.kube-linter.io /opt/manifests/web.yaml && { echo 'the file turns off a check'; exit 1; }
+      out=$(cd / && kube-linter lint --format json /opt/manifests/web.yaml 2>/dev/null)
+      count=$(jq '.Reports // [] | length' <<< "$out" 2>/dev/null) || count=
+      echo "${count:-?} errors"
+      [ "$count" = 0 ]
+  - name: The Deployment is valid, and can not control the node
+    points: 4
+    node: lab-cp
+    expected: "front/web, 1 replica, nginxinc/nginx-unprivileged:1.29-alpine, not privileged, no files of the node"
+    run: |
+      file=$(kubectl create --dry-run=server -f /opt/manifests/web.yaml -o json 2>&1) || { echo "$file" | tail -1 | cut -c1-200; exit 1; }
+      found=$(jq -r '.spec.template.spec as $s | "\(.metadata.namespace)/\(.metadata.name), \(.spec.replicas) replica, \($s.containers | map(.image) | join(" and ")), \(if any($s.containers[]; .securityContext.privileged == true) then "privileged" else "not privileged" end), \(if any($s.volumes[]?; .hostPath) then "with files of the node" else "no files of the node" end)"' <<< "$file")
+      echo "$found"
+      [ "$found" = 'front/web, 1 replica, nginxinc/nginx-unprivileged:1.29-alpine, not privileged, no files of the node' ]

@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Services and Networking
     topics: [ingress-rules]
+  cks:
+    domain: Cluster Setup
+    topics: [ingress-with-tls]
 
 statement: |
   ## Node

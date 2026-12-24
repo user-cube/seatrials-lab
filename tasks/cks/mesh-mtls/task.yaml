@@ -1,0 +1,66 @@
+title: Encrypt the traffic between Pods with Istio
+domain: Minimize Microservice Vulnerabilities
+minutes: 8
+lab: cluster
+topics: [pod-to-pod-encryption]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Istio is installed in the cluster, but the namespace `bank` does not use it. Its
+  Deployments `web` and `ledger` talk without encryption, and any Pod of the
+  cluster can connect to them.
+
+  Put `bank` in the mesh, and accept only encrypted connections there.
+
+  ## Requirements
+
+  - Each Pod of `bank` has the proxy of Istio, also the Pods that come later
+  - The Pods of `bank` accept only mutual TLS, so `client` in the namespace `outside` can not connect to `ledger`
+  - `web` can still connect to `ledger`
+
+  ## Good to know
+
+  - Every Deployment here runs `nginx` on port 80, behind a Service with the same name
+  - Test with `kubectl exec -n outside deploy/client -- wget -qO- -T 3 ledger.bank`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Pods of bank have the proxy, also the new ones
+    points: 4
+    node: lab-cp
+    expected: "2 of 2 Pods with the proxy, a new Pod gets it"
+    run: |
+      proxy='any((.spec.containers + (.spec.initContainers // []))[]; .name == "istio-proxy")'
+      pods=$(kubectl get pods -n bank -o json | jq -r "[.items[] | select(.metadata.deletionTimestamp == null)] | \"\(map(select($proxy)) | length) of \(length)\"")
+      if kubectl run pod-of-the-check -n bank --image=nginx:alpine --dry-run=server -o json 2>/dev/null | jq -e "$proxy" >/dev/null; then new='gets it'; else new='does not get it'; fi
+      found="$pods Pods with the proxy, a new Pod $new"
+      echo "$found"
+      [ "$found" = '2 of 2 Pods with the proxy, a new Pod gets it' ]
+  - name: Only the Pods of bank can connect to ledger
+    points: 6
+    node: lab-cp
+    expected: "client: refused, web: connected"
+    run: |
+      try() {
+        kubectl exec -n "$1" "deploy/$2" -- true >/dev/null 2>&1 || { echo "$2: no Pod"; return; }
+        if kubectl exec -n "$1" "deploy/$2" -- wget -qO- -T 3 ledger.bank >/dev/null 2>&1; then echo "$2: connected"; else echo "$2: refused"; fi
+      }
+      found="$(try outside client), $(try bank web)"
+      echo "$found"
+      [ "$found" = 'client: refused, web: connected' ]

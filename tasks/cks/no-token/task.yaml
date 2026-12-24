@@ -1,0 +1,57 @@
+title: Do not give a token to Pods that do not need it
+domain: Cluster Hardening
+minutes: 7
+lab: cluster
+topics: [service-account-permissions]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Every Pod of the namespace `front` gets a token of its ServiceAccount, so it
+  can talk to the API server. Only the Deployment `reporter` needs that. The
+  Deployments `web` and `cache` use the ServiceAccount `default`, and they never
+  talk to the API server.
+
+  Change the namespace, so that only `reporter` gets a token.
+
+  ## Requirements
+
+  - The Pods of `web` and `cache` run without a token
+  - A new Pod in `front` that uses the ServiceAccount `default` gets no token either
+  - `reporter` still works, with its own ServiceAccount
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Only the Pod of reporter has a token
+    points: 5
+    node: lab-cp
+    expected: "3 Deployments ready, tokens in: reporter"
+    run: |
+      ready=$(kubectl get deployments web cache reporter -n front -o json 2>/dev/null | jq '[.items[] | select((.status.readyReplicas // 0) >= 1 and .status.updatedReplicas == .status.replicas)] | length')
+      tokens=$(kubectl get pods -n front -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | select(any(.spec.volumes[]?.projected.sources[]?; .serviceAccountToken)) | .metadata.labels.app // .metadata.name] | unique | join(", ")')
+      found="${ready:-0} Deployments ready, tokens in: ${tokens:-none}"
+      echo "$found"
+      [ "$found" = '3 Deployments ready, tokens in: reporter' ]
+  - name: A new Pod gets no token
+    points: 5
+    node: lab-cp
+    expected: "a new Pod has no token"
+    run: |
+      pod=$(kubectl run new-pod-of-the-check -n front --image=nginx:alpine --dry-run=server -o json 2>&1) || { echo "$pod" | tail -1; exit 1; }
+      if jq -e 'any(.spec.volumes[]?.projected.sources[]?; .serviceAccountToken)' <<< "$pod" >/dev/null; then echo 'a new Pod has a token'; exit 1; fi
+      echo 'a new Pod has no token'

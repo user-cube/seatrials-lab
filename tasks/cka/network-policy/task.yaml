@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Services and Networking
     topics: [network-policies]
+  cks:
+    domain: Cluster Setup
+    topics: [cluster-network-policies]
 
 statement: |
   ## Node

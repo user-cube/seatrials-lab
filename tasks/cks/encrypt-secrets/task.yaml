@@ -1,0 +1,63 @@
+title: Encrypt the Secrets in etcd
+domain: Minimize Microservice Vulnerabilities
+minutes: 8
+lab: cluster
+topics: [secrets]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  etcd keeps the Secrets of this cluster without encryption. A colleague started
+  to change that, and wrote `/etc/kubernetes/enc/config.yaml`, with a key. The
+  API server can already read this folder, but it does not use the file yet.
+
+  Finish the work. Look at the file first: it is not right yet.
+
+  ## Requirements
+
+  - The API server uses the file, and encrypts each new Secret with the key `key1`
+  - The Secrets that already exist are encrypted too, in every namespace
+  - `kubectl` can still read all of them
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: A new Secret is encrypted
+    points: 5
+    node: lab-cp
+    expected: "k8s:enc:aescbc:v1:key1"
+    run: |
+      kubectl delete secret made-by-the-check -n vault --ignore-not-found >/dev/null 2>&1
+      kubectl create secret generic made-by-the-check -n vault --from-literal=a=b >/dev/null 2>&1 || { echo 'the API server does not accept a new Secret'; exit 1; }
+      found=$(kubectl exec -n kube-system etcd-lab-cp -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt --key=/etc/kubernetes/pki/etcd/healthcheck-client.key get /registry/secrets/vault/made-by-the-check --print-value-only 2>/dev/null | head -c 22 | tr -cd ' -~')
+      kubectl delete secret made-by-the-check -n vault >/dev/null 2>&1
+      case "$found" in k8s:enc:aescbc:v1:key1) echo "$found" ;; k8s:enc:*) echo "$found"; exit 1 ;; *) echo 'not encrypted'; exit 1 ;; esac
+  - name: The Secrets that already existed are encrypted, and kubectl reads them
+    points: 5
+    node: lab-cp
+    expected: "0 not encrypted, orange and lemon"
+    run: |
+      plain=0
+      names=$(kubectl exec -n kube-system etcd-lab-cp -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt --key=/etc/kubernetes/pki/etcd/healthcheck-client.key get /registry/secrets/ --prefix --keys-only 2>/dev/null | grep . | grep -v /made-by-the-check) || { echo 'etcd has no Secrets'; exit 1; }
+      for name in $names; do
+        case "$(kubectl exec -n kube-system etcd-lab-cp -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt --key=/etc/kubernetes/pki/etcd/healthcheck-client.key get "$name" --print-value-only 2>/dev/null | head -c 8 | tr -cd ' -~')" in k8s:enc:) ;; *) plain=$((plain + 1)) ;; esac
+      done
+      a=$(kubectl get secret db -n vault -o jsonpath='{.data.word}' 2>/dev/null | base64 -d)
+      b=$(kubectl get secret mail -n office -o jsonpath='{.data.word}' 2>/dev/null | base64 -d)
+      found="$plain not encrypted, ${a:-nothing} and ${b:-nothing}"
+      echo "$found"
+      [ "$found" = '0 not encrypted, orange and lemon' ]

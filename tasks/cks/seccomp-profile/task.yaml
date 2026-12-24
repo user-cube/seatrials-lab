@@ -1,0 +1,72 @@
+title: Block a system call with seccomp
+domain: System Hardening
+minutes: 7
+lab: cluster
+topics: [kernel-hardening]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-w1`, and on `lab-cp` for `kubectl`.
+
+  ```bash
+  seatrials ssh lab-w1
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The file `/opt/profiles/no-chmod.json` on `lab-w1` has a seccomp profile. It
+  blocks the system calls that change the permissions of a file.
+
+  Use the profile for both containers of the Deployment `worker` in the namespace
+  `batch`. Its Pod runs on `lab-w1`.
+
+  ## Requirements
+
+  - The kubelet of `lab-w1` finds the profile as `profiles/no-chmod.json`
+  - In both containers, `chmod` answers `Operation not permitted`
+  - `worker` has 1 Pod ready, with the same images and commands
+
+setup:
+  - nodes: [lab-w1]
+    script: profile.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: copy.sh
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The kubelet can find the profile
+    points: 3
+    node: lab-w1
+    expected: "the same profile"
+    run: |
+      file=/var/lib/kubelet/seccomp/profiles/no-chmod.json
+      [ -f $file ] || { echo "no profile in the folder of the kubelet"; exit 1; }
+      if [ "$(jq -cS . $file 2>/dev/null)" = "$(jq -cS . /opt/profiles/no-chmod.json)" ]; then echo 'the same profile'; else echo 'another profile'; exit 1; fi
+  - name: Both containers use it
+    points: 3
+    node: lab-cp
+    expected: "app: profiles/no-chmod.json, helper: profiles/no-chmod.json"
+    run: |
+      kubectl rollout status deployment/worker -n batch --timeout=5s >/dev/null 2>&1 || { echo 'worker is not ready'; exit 1; }
+      found=$(kubectl get deployment worker -n batch -o json | jq -r '.spec.template.spec | .securityContext.seccompProfile as $pod | [.containers[] | (.securityContext.seccompProfile // $pod) as $p | "\(.name): \(if $p.type == "Localhost" then $p.localhostProfile else $p.type // "no profile" end)"] | join(", ")')
+      echo "$found"
+      [ "$found" = 'app: profiles/no-chmod.json, helper: profiles/no-chmod.json' ]
+  - name: The containers can not use chmod
+    points: 4
+    node: lab-cp
+    expected: "app: blocked, helper: blocked"
+    run: |
+      try() {
+        out=$(kubectl exec -n batch deploy/worker -c "$1" -- chmod 1777 /tmp 2>&1) && { echo "$1: allowed"; return; }
+        case "$out" in *'Operation not permitted'*) echo "$1: blocked" ;; *) echo "$1: no answer" ;; esac
+      }
+      found="$(try app), $(try helper)"
+      echo "$found"
+      [ "$found" = 'app: blocked, helper: blocked' ]

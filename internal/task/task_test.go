@@ -2,6 +2,7 @@ package task_test
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -27,7 +28,7 @@ func TestTasksAreValid(t *testing.T) {
 		if !strings.HasPrefix(x.Statement, "## Node") || !strings.Contains(x.Statement, "seatrials ssh ") {
 			t.Errorf("%s: the statement does not start with the node to work on", x.ID)
 		}
-		if !strings.Contains(x.Explanation, "`"+lab.Nodes[0]+"`") {
+		if !slices.ContainsFunc(lab.Nodes, func(n string) bool { return strings.Contains(x.Explanation, "`"+n+"`") }) {
 			t.Errorf("%s: the solution does not say on which node to run the commands", x.ID)
 		}
 		if strings.Contains(x.Statement+x.Explanation, "seatrials env") {

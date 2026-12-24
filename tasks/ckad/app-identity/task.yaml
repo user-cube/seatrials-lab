@@ -3,6 +3,10 @@ domain: Application Environment, Configuration and Security
 minutes: 7
 lab: cluster
 topics: [service-accounts, access-and-admission-control]
+also:
+  cks:
+    domain: Cluster Hardening
+    topics: [service-account-permissions]
 
 statement: |
   ## Node

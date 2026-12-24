@@ -1,0 +1,33 @@
+name: CKS
+title: Certified Kubernetes Security Specialist
+pass: 67
+# The domains of the public curriculum, with their weight in the exam. The list
+# of tasks follows this order, and it is the same as on the website. The tasks
+# that the exam shares with the CKA and the CKAD are in ../cka and ../ckad, with
+# "also" in task.yaml.
+domains:
+  Cluster Setup: 15
+  Cluster Hardening: 15
+  System Hardening: 10
+  Minimize Microservice Vulnerabilities: 20
+  Supply Chain Security: 20
+  Monitoring, Logging and Runtime Security: 20
+# What the browser of the real exam can open, in the order of the official page:
+# https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed
+docs:
+  - name: Kubernetes
+    url: https://kubernetes.io/docs/
+  - name: Kubernetes Blog
+    url: https://kubernetes.io/blog/
+  - name: Falco
+    url: https://falco.org/docs/
+  - name: bom
+    url: https://kubernetes-sigs.github.io/bom/cli-reference/
+  - name: etcd
+    url: https://etcd.io/docs/
+  - name: ingress-nginx
+    url: https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/
+  - name: Cilium
+    url: https://docs.cilium.io/en/stable/
+  - name: Istio
+    url: https://istio.io/latest/docs/
