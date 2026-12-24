@@ -1,0 +1,71 @@
+title: Limit a container with AppArmor
+domain: System Hardening
+minutes: 8
+lab: cluster
+topics: [kernel-hardening]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-w1`, and on `lab-cp` for `kubectl`.
+
+  ```bash
+  seatrials ssh lab-w1
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The file `/etc/apparmor.d/deny-writes` on `lab-w1` has an AppArmor profile. A
+  container with this profile can not write files. Nothing uses it yet.
+
+  Use the profile for the Deployment `viewer` in the namespace `apps`. Its Pod
+  runs on `lab-w1`.
+
+  ## Requirements
+
+  - The kernel of `lab-w1` has the profile, in `enforce` mode
+  - The container of `viewer` runs with the profile, and can not write in `/tmp`
+  - `viewer` has 1 Pod ready, with the same image and command
+  - Do not change the file of the profile
+
+setup:
+  - nodes: [lab-w1]
+    script: profile.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: load.sh
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The kernel of lab-w1 has the profile
+    points: 3
+    node: lab-w1
+    expected: "container-read-only (enforce)"
+    run: |
+      found=$(grep '^container-read-only ' /sys/kernel/security/apparmor/profiles) || { echo 'the profile is not in the kernel'; exit 1; }
+      echo "$found"
+      [ "$found" = 'container-read-only (enforce)' ]
+  - name: The container runs with the profile
+    points: 4
+    node: lab-cp
+    expected: "container-read-only (enforce)"
+    run: |
+      kubectl rollout status deployment/viewer -n apps --timeout=5s >/dev/null 2>&1 || { echo 'viewer is not ready'; exit 1; }
+      found=$(kubectl exec -n apps deploy/viewer -- cat /proc/1/attr/current 2>/dev/null)
+      echo "${found:-no answer from the container}"
+      [ "$found" = 'container-read-only (enforce)' ]
+  - name: viewer is ready, and can not write
+    points: 3
+    node: lab-cp
+    expected: "1 Pod ready, can not write in /tmp"
+    run: |
+      ready=$(kubectl get deployment viewer -n apps -o jsonpath='{.status.readyReplicas}')
+      kubectl exec -n apps deploy/viewer -- true >/dev/null 2>&1 || { echo "${ready:-0} Pod ready, no answer from the container"; exit 1; }
+      if kubectl exec -n apps deploy/viewer -- touch /tmp/check >/dev/null 2>&1; then can='can write'; else can='can not write'; fi
+      echo "${ready:-0} Pod ready, $can in /tmp"
+      [ "$ready $can" = '1 can not write' ]

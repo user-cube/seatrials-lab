@@ -1,0 +1,84 @@
+title: Make an image with only the application
+domain: Supply Chain Security
+minutes: 8
+lab: cluster
+topics: [minimal-base-images]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/app` has a small program in C and its `Dockerfile`. The image
+  of this file also has the compiler, a shell and all the rest of Alpine, and it
+  runs as `root`. The program needs none of that: it is one file, `/app`, and it
+  works alone.
+
+  Change the `Dockerfile`, build the image `app:2.0` with `podman`, and save it:
+
+  ```bash
+  sudo podman save --format oci-archive -o /opt/app.tar app:2.0
+  ```
+
+  ## Requirements
+
+  - The image has only the file `/app`, with no compiler and no shell
+  - Its containers run as the user `1000`
+  - `/opt/app.tar` has the image `app:2.0`, and it still works
+  - Do not change `main.c`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The image has only the application
+    points: 4
+    node: lab-cp
+    expected: "files: app"
+    run: |
+      f=/opt/app.tar
+      [ -f $f ] || { echo "no file $f"; exit 1; }
+      blob() { tar -xOf $f "blobs/${1/://}" 2>/dev/null || tar -xOf $f "./blobs/${1/://}"; }
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'the file is not an oci-archive'; exit 1; }
+      files=$(for layer in $(blob "$(jq -r '.manifests[0].digest' <<< "$index")" | jq -r '.layers[].digest'); do
+        blob "$layer" > /tmp/layer-of-the-check; tar -tf /tmp/layer-of-the-check
+      done | sed 's#^\./##' | grep -v '/$' | sort -u)
+      rm -f /tmp/layer-of-the-check
+      count=$(grep -c . <<< "$files")
+      if [ "$count" -gt 3 ]; then echo "$count files"; exit 1; fi
+      echo "files: $(paste -sd' ' - <<< "$files")"
+      [ "$files" = app ]
+  - name: It runs as the user 1000
+    points: 3
+    node: lab-cp
+    expected: "user 1000"
+    run: |
+      f=/opt/app.tar
+      blob() { tar -xOf $f "blobs/${1/://}" 2>/dev/null || tar -xOf $f "./blobs/${1/://}"; }
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'no image in /opt/app.tar'; exit 1; }
+      user=$(blob "$(blob "$(jq -r '.manifests[0].digest' <<< "$index")" | jq -r .config.digest)" | jq -r '.config.User // ""')
+      echo "user ${user:-root}"
+      [ "${user%%:*}" = 1000 ]
+  - name: It is app:2.0, and it works
+    points: 3
+    node: lab-cp
+    expected: "app:2.0 says: the application works, user 1000"
+    run: |
+      f=/opt/app.tar
+      index=$(tar -xOf $f index.json 2>/dev/null || tar -xOf $f ./index.json 2>/dev/null) || { echo 'no image in /opt/app.tar'; exit 1; }
+      name=$(jq -r '.manifests[0].annotations["org.opencontainers.image.ref.name"] // "no name"' <<< "$index")
+      out=$(timeout 30 podman run --rm --network none "oci-archive:$f" 2>&1 | tail -1 | cut -c1-120)
+      found="${name##*/} says: $out"
+      echo "$found"
+      [ "$found" = 'app:2.0 says: the application works, user 1000' ]

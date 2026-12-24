@@ -1,0 +1,70 @@
+title: Enforce the restricted level in a namespace
+domain: Minimize Microservice Vulnerabilities
+minutes: 8
+lab: cluster
+topics: [pod-security-standards]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `payments` accepts any Pod, also one with all the rights on the
+  node. Use the Pod Security Admission of Kubernetes to accept only Pods of the
+  level `restricted`.
+
+  The Deployment `api` in this namespace does not follow that level yet. Change
+  it too.
+
+  ## Requirements
+
+  - `payments` refuses every Pod that does not follow the level `restricted`
+  - `api` follows it, and has 1 Pod ready, with the same image and command
+  - The container of `api` runs as the user `1000`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: payments refuses other Pods
+    points: 4
+    node: lab-cp
+    expected: "refused by the level restricted"
+    run: |
+      out=$(kubectl run pod-of-the-check -n payments --image=busybox:1.37 --dry-run=server 2>&1)
+      case "$out" in
+        *'violates PodSecurity "restricted'*) echo 'refused by the level restricted' ;;
+        *violates*) echo 'refused by another level'; exit 1 ;;
+        *) echo 'accepted'; exit 1 ;;
+      esac
+  - name: api follows the level
+    points: 4
+    node: lab-cp
+    expected: "payments accepts the Pods of api, 1 ready"
+    run: |
+      level=$(kubectl get namespace payments -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+      [ "$level" = restricted ] || { echo "payments enforces ${level:-nothing}"; exit 1; }
+      out=$(kubectl get deployment api -n payments -o json | jq '{apiVersion: "v1", kind: "Pod", metadata: {name: "pod-of-the-check", namespace: "payments"}, spec: .spec.template.spec}' | kubectl create --dry-run=server -f - 2>&1) || { echo "$out" | tail -1 | cut -c1-230; exit 1; }
+      kubectl rollout status deployment/api -n payments --timeout=5s >/dev/null 2>&1 || { echo 'api is not ready'; exit 1; }
+      ready=$(kubectl get deployment api -n payments -o jsonpath='{.status.readyReplicas}')
+      echo "payments accepts the Pods of api, ${ready:-0} ready"
+      [ "$ready" = 1 ]
+  - name: api runs as the user 1000, and answers
+    points: 2
+    node: lab-cp
+    expected: "user 1000, answers ok"
+    run: |
+      found="user $(kubectl exec -n payments deploy/api -- id -u 2>/dev/null), answers $(kubectl exec -n payments deploy/api -- wget -qO- -T 2 127.0.0.1:8080 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'user 1000, answers ok' ]

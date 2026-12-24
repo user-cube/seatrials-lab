@@ -3,6 +3,10 @@ domain: Application Environment, Configuration and Security
 minutes: 8
 lab: cluster
 topics: [application-security]
+also:
+  cks:
+    domain: Minimize Microservice Vulnerabilities
+    topics: [pod-security-standards, container-immutability]
 
 statement: |
   ## Node

@@ -1,0 +1,82 @@
+title: Keep the Pods away from the metadata of the cloud
+domain: Cluster Setup
+minutes: 7
+lab: cluster
+topics: [node-metadata-and-endpoints, cluster-network-policies]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  In a cloud, each node can ask for its metadata at the address
+  `169.254.169.254`. The answer can have the credentials of the node. The nodes
+  of this lab have such a service too, and every Pod can read it:
+
+  ```bash
+  kubectl exec -n cloud deploy/web -- wget -qO- -T 2 169.254.169.254/latest/meta-data/role
+  ```
+
+  Create a NetworkPolicy called `block-metadata` in the namespace `cloud`.
+
+  ## Requirements
+
+  - No Pod of `cloud` can connect to `169.254.169.254`, also the Pods that come later
+  - The Pods can still connect to every other address, and find Services by name
+  - Other Pods can still connect to the Pods of `cloud`
+
+  ## Good to know
+
+  - The Deployments `web` and `worker` are in `cloud`, and `api` is in the namespace `data`
+  - Each one runs `nginx` on port 80, behind a Service with the same name
+
+setup:
+  - nodes: [lab-w1]
+    script: metadata.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Pods can not read the metadata
+    points: 4
+    node: lab-cp
+    expected: "web: blocked, worker: blocked"
+    run: |
+      try() {
+        kubectl exec -n cloud "deploy/$1" -- true >/dev/null 2>&1 || { echo "$1: no Pod"; return; }
+        if kubectl exec -n cloud "deploy/$1" -- wget -qO- -T 2 169.254.169.254/latest/meta-data/role >/dev/null 2>&1; then echo "$1: open"; else echo "$1: blocked"; fi
+      }
+      found="$(try web), $(try worker)"
+      echo "$found"
+      [ "$found" = 'web: blocked, worker: blocked' ]
+  - name: With the policy, the other connections work
+    points: 3
+    node: lab-cp
+    expected: "to api: open, to the API server: open, from data to web: open"
+    run: |
+      kubectl get networkpolicy block-metadata -n cloud >/dev/null 2>&1 || { echo 'no NetworkPolicy block-metadata'; exit 1; }
+      open() { if "$@" >/dev/null 2>&1; then echo open; else echo blocked; fi; }
+      found="to api: $(open kubectl exec -n cloud deploy/web -- wget -qO- -T 3 api.data)"
+      found="$found, to the API server: $(open kubectl exec -n cloud deploy/worker -- nc -z -w 3 kubernetes.default.svc.cluster.local 443)"
+      found="$found, from data to web: $(open kubectl exec -n data deploy/api -- wget -qO- -T 3 web.cloud)"
+      echo "$found"
+      [ "$found" = 'to api: open, to the API server: open, from data to web: open' ]
+  - name: The policy is for every Pod of cloud
+    points: 3
+    node: lab-cp
+    expected: "every Pod, Egress"
+    run: |
+      policy=$(kubectl get networkpolicy block-metadata -n cloud -o json 2>/dev/null) || { echo 'no NetworkPolicy block-metadata'; exit 1; }
+      found=$(jq -r '(if ((.spec.podSelector.matchLabels // {}) | length) + ((.spec.podSelector.matchExpressions // []) | length) == 0 then "every Pod" else "some Pods" end) + ", " + (.spec.policyTypes | sort | join(" and "))' <<< "$policy")
+      echo "$found"
+      case "$found" in 'every Pod, Egress' | 'every Pod, Egress and Ingress') ;; *) exit 1 ;; esac

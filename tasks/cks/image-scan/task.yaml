@@ -1,0 +1,56 @@
+title: Stop the images with a known vulnerability
+domain: Supply Chain Security
+minutes: 7
+lab: cluster
+topics: [supply-chain-and-sbom, minimal-base-images]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `shop` has four Deployments, each one with another image. Some of
+  the images have the vulnerability `CVE-2022-37434`, in the package `zlib`.
+
+  `trivy` is installed on `lab-cp`. Use it to find these images.
+
+  ## Requirements
+
+  - The file `/opt/images.txt` has the images with the vulnerability, one on each line, such as `alpine:3.1`
+  - The Deployments that use them have 0 replicas
+  - The other Deployments still have 1 Pod ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: images.txt has the right images
+    points: 5
+    node: lab-cp
+    expected: "2 images with the vulnerability, 0 others"
+    run: |
+      [ -f /opt/images.txt ] || { echo 'no file /opt/images.txt'; exit 1; }
+      list=$(sed 's/[[:space:]]//g; s#^docker.io/##; s#^library/##' /opt/images.txt | grep . | sort -u)
+      right=$(grep -cxE 'alpine:3\.1[56]\.0' <<< "$list")
+      others=$(grep . <<< "$list" | grep -cvxE 'alpine:3\.1[56]\.0')
+      echo "$right images with the vulnerability, $others others"
+      [ "$right $others" = '2 0' ]
+  - name: Only the Deployments without the vulnerability run
+    points: 5
+    node: lab-cp
+    expected: "cart 0, mail 0, search 1, stock 1"
+    run: |
+      found=$(kubectl get deployments cart mail search stock -n shop -o json | jq -r '[.items[] | "\(.metadata.name) \(if .spec.replicas == 0 then (.status.replicas // 0) else (.status.readyReplicas // 0) end)"] | sort | join(", ")')
+      echo "${found:-no Deployments}"
+      [ "$found" = 'cart 0, mail 0, search 1, stock 1' ]

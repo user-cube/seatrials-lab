@@ -1,0 +1,60 @@
+title: Find a package with an SBOM
+domain: Supply Chain Security
+minutes: 8
+lab: cluster
+topics: [supply-chain-and-sbom]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  An SBOM is the list of everything inside an image. The Pod of the Deployment
+  `tools` in the namespace `build` has three containers, each one with another
+  image. One of the images has the package `libcrypto3` in the version
+  `3.3.3-r0`, and that version must go.
+
+  `bom` is installed on `lab-cp`. Use it to find the image.
+
+  ## Requirements
+
+  - The file `/opt/sbom.json` has the SBOM of that image, in the SPDX format, as JSON
+  - The container with that image is not in the Deployment `tools` anymore
+  - The other two containers are the same, and `tools` has 1 Pod ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: sbom.json is the SBOM of the right image
+    points: 5
+    node: lab-cp
+    expected: "SPDX, with libcrypto3 3.3.3-r0"
+    run: |
+      [ -f /opt/sbom.json ] || { echo 'no file /opt/sbom.json'; exit 1; }
+      format=$(jq -r '.spdxVersion // empty' /opt/sbom.json 2>/dev/null)
+      versions=$(jq -r '[.packages[]? | select(.name == "libcrypto3") | .versionInfo] | unique | join(" and ")' /opt/sbom.json 2>/dev/null)
+      if [ -n "$format" ]; then format=SPDX; else format='not SPDX in JSON'; fi
+      found="$format, with libcrypto3 ${versions:-missing}"
+      echo "$found"
+      [ "$found" = 'SPDX, with libcrypto3 3.3.3-r0' ]
+  - name: tools runs without that container
+    points: 5
+    node: lab-cp
+    expected: "alpine:3.20.3 and alpine:3.22.1, 1 Pod ready"
+    run: |
+      kubectl rollout status deployment/tools -n build --timeout=5s >/dev/null 2>&1 || { echo 'tools is not ready'; exit 1; }
+      found=$(kubectl get deployment tools -n build -o json | jq -r '"\([.spec.template.spec.containers[].image] | sort | join(" and ")), \(.status.readyReplicas // 0) Pod ready"')
+      echo "$found"
+      [ "$found" = 'alpine:3.20.3 and alpine:3.22.1, 1 Pod ready' ]

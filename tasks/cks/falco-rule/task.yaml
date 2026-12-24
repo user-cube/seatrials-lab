@@ -1,0 +1,83 @@
+title: Write a rule for Falco
+domain: Monitoring, Logging and Runtime Security
+minutes: 8
+lab: cluster
+topics: [behavioral-analytics]
+
+statement: |
+  ## Node
+
+  Work on `lab-w1`.
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  Falco runs on `lab-w1` as the service `falco`, and writes its alerts in the
+  journal:
+
+  ```bash
+  sudo journalctl -u falco-modern-bpf
+  ```
+
+  Nobody should install packages in a container that runs. Write a rule for that
+  in `/etc/falco/falco_rules.local.yaml`.
+
+  ## Requirements
+
+  - The rule is called `Package manager in container`, with the priority `ERROR`
+  - It makes an alert when one of the programs `apk`, `apt` or `apt-get` starts in a container
+  - The alert has this text, with the name of the Pod and the command: `PACKAGES pod=shop-1 command=apk add curl`
+  - It makes no alert for the same programs on the node
+
+  ## Good to know
+
+  - The Pods of the Deployment `shop`, with Alpine, run on `lab-w1`
+  - To test, run a command there: `sudo crictl exec $(sudo crictl ps -q --name shop) apk --version`
+
+setup:
+  - nodes: [lab-w1]
+    script: falco.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: apk in a container makes the right alert
+    points: 5
+    node: lab-w1
+    expected: "Error PACKAGES pod=<the Pod> command=apk --version"
+    run: |
+      id=$(crictl ps -q --name shop | head -1)
+      pod=$(crictl inspect "$id" | jq -r '.status.labels["io.kubernetes.pod.name"]')
+      since=$(date '+%F %T')
+      crictl exec "$id" apk --version >/dev/null 2>&1
+      for _ in $(seq 10); do
+        line=$(journalctl -u falco-modern-bpf --since "$since" --no-pager -o cat | grep PACKAGES | grep 'command=apk --version' | tail -1)
+        [ -n "$line" ] && break
+        sleep 1
+      done
+      [ -n "$line" ] || { echo 'no alert with PACKAGES'; exit 1; }
+      found=$(grep -oE '[A-Z][a-z]+ PACKAGES pod=[^ ]* command=apk --version' <<< "$line")
+      echo "${found/$pod/<the Pod>}"
+      [ "$found" = "Error PACKAGES pod=$pod command=apk --version" ]
+  - name: It is for apt and apt-get too, and only in containers
+    points: 5
+    node: lab-w1
+    expected: "apt: alert, apt-get: alert, on the node: no alert"
+    run: |
+      id=$(crictl ps -q --name shop | head -1)
+      since=$(date '+%F %T')
+      for p in apt apt-get; do crictl exec "$id" sh -c "ln -sf /bin/busybox /tmp/$p; exec /tmp/$p in-a-container" >/dev/null 2>&1; done
+      apt-get --version on-the-node >/dev/null 2>&1
+      sleep 4
+      log=$(journalctl -u falco-modern-bpf --since "$since" --no-pager -o cat | grep PACKAGES)
+      saw() { if grep -q -- "command=$1" <<< "$log"; then echo alert; else echo 'no alert'; fi; }
+      found="apt: $(saw 'apt in-a-container'), apt-get: $(saw 'apt-get in-a-container'), on the node: $(saw 'apt-get --version on-the-node')"
+      echo "$found"
+      [ "$found" = 'apt: alert, apt-get: alert, on the node: no alert' ]

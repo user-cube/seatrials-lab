@@ -1,0 +1,70 @@
+title: Accept only images from one registry
+domain: Supply Chain Security
+minutes: 8
+lab: cluster
+topics: [signed-images-and-registries]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Pods of the namespace `prod` can use images from anywhere. They must use
+  only the images of `registry.k8s.io`.
+
+  Create a ValidatingAdmissionPolicy called `trusted-registry`, and a
+  ValidatingAdmissionPolicyBinding that uses it.
+
+  ## Requirements
+
+  - In `prod`, the cluster refuses a Pod when one of its images is not from `registry.k8s.io/`
+  - The rule is for the containers and for the init containers
+  - A Pod in `prod` with only images of this registry still works
+  - The other namespaces, such as `dev`, can still use any image
+
+  You can test without creating anything:
+
+  ```bash
+  kubectl run test -n prod --image=nginx --dry-run=server
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: prod refuses other images
+    points: 5
+    node: lab-cp
+    expected: "container: refused, init container: refused, similar name: refused"
+    run: |
+      try() {
+        out=$(jq -n --arg image "$1" --arg init "$2" '{apiVersion: "v1", kind: "Pod", metadata: {name: "pod-of-the-check", namespace: "prod"}, spec: {initContainers: [{name: "init", image: $init}], containers: [{name: "app", image: $image}]}}' | kubectl create --dry-run=server -f - 2>&1) && { echo accepted; return; }
+        case "$out" in *ValidatingAdmissionPolicy*trusted-registry*denied*) echo refused ;; *) echo error ;; esac
+      }
+      good=registry.k8s.io/pause:3.10
+      found="container: $(try nginx:alpine $good), init container: $(try $good nginx:alpine), similar name: $(try registry.k8s.io.example.com/pause:3.10 $good)"
+      echo "$found"
+      [ "$found" = 'container: refused, init container: refused, similar name: refused' ]
+  - name: With the policy, the right Pods still work
+    points: 5
+    node: lab-cp
+    expected: "prod with registry.k8s.io: accepted, dev with nginx: accepted"
+    run: |
+      kubectl get validatingadmissionpolicy trusted-registry >/dev/null 2>&1 || { echo 'no ValidatingAdmissionPolicy trusted-registry'; exit 1; }
+      bindings=$(kubectl get validatingadmissionpolicybindings -o json | jq '[.items[] | select(.spec.policyName == "trusted-registry")] | length')
+      [ "$bindings" -gt 0 ] || { echo 'no binding for the policy'; exit 1; }
+      try() { if kubectl run pod-of-the-check -n "$1" --image="$2" --dry-run=server >/dev/null 2>&1; then echo accepted; else echo refused; fi; }
+      found="prod with registry.k8s.io: $(try prod registry.k8s.io/pause:3.10), dev with nginx: $(try dev nginx:alpine)"
+      echo "$found"
+      [ "$found" = 'prod with registry.k8s.io: accepted, dev with nginx: accepted' ]

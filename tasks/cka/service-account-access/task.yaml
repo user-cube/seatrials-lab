@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Application Environment, Configuration and Security
     topics: [service-accounts, access-and-admission-control]
+  cks:
+    domain: Cluster Hardening
+    topics: [role-based-access-control, service-account-permissions]
 
 statement: |
   ## Node

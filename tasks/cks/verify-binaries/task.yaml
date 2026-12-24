@@ -1,0 +1,64 @@
+title: Find the binary that somebody changed
+domain: Cluster Setup
+minutes: 5
+lab: cluster
+topics: [platform-binaries]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/tools` has the binaries `kubeadm`, `kubectl` and `kubelet`,
+  from a colleague. They are for the version of Kubernetes in
+  `/opt/tools/VERSION`. One of them is not the original.
+
+  Kubernetes publishes the SHA-256 checksum of each binary at this address, where
+  `ARCH` is `arm64` or `amd64`, as `dpkg --print-architecture` says:
+
+  ```
+  https://dl.k8s.io/release/VERSION/bin/linux/ARCH/NAME.sha256
+  ```
+
+  ## Requirements
+
+  - The file `/opt/tools/changed.txt` has the name of the binary that is not the original, such as `kubectl`
+  - You deleted that binary, and the other two are still in the folder
+  - Do not run a binary before you know that it is the original
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: changed.txt has the right name
+    points: 5
+    node: lab-cp
+    expected: "the name of the changed binary"
+    run: |
+      cd /opt/tools
+      found=$(tr -d ' \t\r\n' < changed.txt 2>/dev/null) || { echo 'no changed.txt'; exit 1; }
+      changed=$(for b in kubeadm kubectl kubelet; do cmp -s "$b" "/usr/bin/$b" || echo "$b"; done | paste -sd, -)
+      if [ -n "$found" ] && [ "$found" = "$changed" ]; then echo 'the name of the changed binary'; else echo "another text: ${found:-empty}"; exit 1; fi
+  - name: Only the two original binaries are left
+    points: 5
+    node: lab-cp
+    expected: "2 original binaries, 0 changed"
+    run: |
+      same=0 changed=0
+      for b in kubeadm kubectl kubelet; do
+        [ -e "/opt/tools/$b" ] || continue
+        if cmp -s "/opt/tools/$b" "/usr/bin/$b"; then same=$((same + 1)); else changed=$((changed + 1)); fi
+      done
+      echo "$same original binaries, $changed changed"
+      [ "$same $changed" = '2 0' ]

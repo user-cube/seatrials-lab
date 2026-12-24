@@ -1,0 +1,75 @@
+title: Close the API server to strangers
+domain: Cluster Hardening
+minutes: 8
+lab: cluster
+topics: [api-access, role-based-access-control]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Anybody can read this cluster without a credential:
+
+  ```bash
+  curl -k https://lab-cp:6443/api/v1/pods
+  ```
+
+  The API server also runs without the admission plugin `NodeRestriction`, so a
+  node can give itself any label.
+
+  Correct both.
+
+  ## Requirements
+
+  - The API server refuses a request without a credential with `403`
+  - The ServiceAccount `agent` in the namespace `monitoring` can still read the cluster
+  - The health check `https://lab-cp:6443/livez` still answers without a credential, since the kubelet uses it
+  - The API server runs with `NodeRestriction`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The API server refuses strangers, and its health check answers
+    points: 4
+    node: lab-cp
+    expected: "pods 403, livez 200"
+    run: |
+      code() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "https://lab-cp:6443$1"; }
+      found="pods $(code /api/v1/pods), livez $(code /livez)"
+      echo "$found"
+      [ "$found" = 'pods 403, livez 200' ]
+  - name: No binding is for strangers, and agent can read the cluster
+    points: 3
+    node: lab-cp
+    expected: "0 bindings for strangers, agent can read"
+    run: |
+      bindings=$(kubectl get clusterrolebindings,rolebindings -A -o json) || exit 1
+      open=$(jq '[.items[] | select(.metadata.name != "system:public-info-viewer" and .metadata.name != "kubeadm:bootstrap-signer-clusterinfo") | select(any(.subjects[]?; .name == "system:unauthenticated" or .name == "system:anonymous")) | .metadata.name] | length' <<< "$bindings")
+      if kubectl auth can-i list pods -A --as=system:serviceaccount:monitoring:agent >/dev/null 2>&1; then agent='can read'; else agent='can not read'; fi
+      found="$open bindings for strangers, agent $agent"
+      echo "$found"
+      [ "$found" = '0 bindings for strangers, agent can read' ]
+  - name: NodeRestriction works
+    points: 3
+    node: lab-cp
+    expected: "a node can not give itself a protected label"
+    run: |
+      out=$(kubectl label node lab-w1 node-restriction.kubernetes.io/check=yes --dry-run=server --as=system:node:lab-w1 --as-group=system:nodes 2>&1)
+      case "$out" in
+        *'is not allowed to modify labels'*) echo 'a node can not give itself a protected label' ;;
+        *labeled*) echo 'a node can give itself any label'; exit 1 ;;
+        *) echo "$out" | tail -1 | cut -c1-120; exit 1 ;;
+      esac

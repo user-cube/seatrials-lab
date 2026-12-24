@@ -1,0 +1,79 @@
+title: Record who uses the Secrets
+domain: Monitoring, Logging and Runtime Security
+minutes: 8
+lab: cluster
+topics: [audit-logs]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The API server of this cluster keeps no record of the requests. Turn on its
+  audit log.
+
+  The file `/etc/kubernetes/audit/policy.yaml` has the start of a policy. The API
+  server can already read this folder, and write in `/var/log/kubernetes/audit`.
+
+  ## Requirements
+
+  - The policy records each request about Secrets, in every namespace, at the level `Metadata`
+  - It records each change to a Deployment in the namespace `prod`, at the level `Request`
+  - It records nothing else
+  - The log is in `/var/log/kubernetes/audit/audit.log`. The API server keeps it for 7 days, with 2 old files at most
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The API server writes the log, and keeps it for the right time
+    points: 3
+    node: lab-cp
+    expected: "audit.log, 7 days, 2 files"
+    run: |
+      args=$(pgrep -af '^kube-apiserver' | tr ' ' '\n')
+      flag() { sed -n "s/^--audit-log-$1=//p" <<< "$args"; }
+      if [ "$(flag path)" = /var/log/kubernetes/audit/audit.log ] && [ -s /var/log/kubernetes/audit/audit.log ]; then log=audit.log; else log='no log'; fi
+      found="$log, $(flag maxage) days, $(flag maxbackup) files"
+      echo "$found"
+      [ "$found" = 'audit.log, 7 days, 2 files' ]
+  - name: The requests about Secrets are there, without the content
+    points: 4
+    node: lab-cp
+    expected: "Metadata in prod, Metadata in dev"
+    run: |
+      log=/var/log/kubernetes/audit/audit.log
+      [ -f $log ] || { echo 'no log'; exit 1; }
+      kubectl get secret db -n prod >/dev/null 2>&1; kubectl get secrets -n dev >/dev/null 2>&1; sleep 1
+      level() { tail -n 3000 $log | jq -rR --arg ns "$1" 'fromjson? | select(.objectRef.resource == "secrets" and .objectRef.namespace == $ns) | .level' | sort -u | paste -sd' ' -; }
+      a=$(level prod) b=$(level dev)
+      found="${a:-nothing} in prod, ${b:-nothing} in dev"
+      echo "$found"
+      [ "$found" = 'Metadata in prod, Metadata in dev' ]
+  - name: The changes to the Deployments of prod are there, and nothing else
+    points: 3
+    node: lab-cp
+    expected: "prod: Request, dev: nothing, reads: nothing, Pods: nothing"
+    run: |
+      log=/var/log/kubernetes/audit/audit.log
+      [ -f $log ] || { echo 'no log'; exit 1; }
+      size=$(stat -c %s $log)
+      for ns in prod dev; do kubectl annotate deployment web -n $ns --overwrite "check=$RANDOM" >/dev/null 2>&1; kubectl get deployment web -n $ns >/dev/null 2>&1; done
+      kubectl get pods -A >/dev/null 2>&1; sleep 1
+      new=$(tail -c "+$((size + 1))" $log)
+      level() { found=$(jq -rR "fromjson? | select($1) | .level" <<< "$new" | sort -u | paste -sd' ' -); echo "${found:-nothing}"; }
+      d='.objectRef.resource == "deployments" and .objectRef.namespace'
+      found="prod: $(level "$d == \"prod\" and .verb == \"patch\""), dev: $(level "$d == \"dev\""), reads: $(level "$d == \"prod\" and (.verb == \"get\" or .verb == \"list\" or .verb == \"watch\")"), Pods: $(level '.objectRef.resource == "pods"')"
+      echo "$found"
+      [ "$found" = 'prod: Request, dev: nothing, reads: nothing, Pods: nothing' ]

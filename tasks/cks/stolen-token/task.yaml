@@ -1,0 +1,75 @@
+title: Investigate an attack in the audit log
+domain: Monitoring, Logging and Runtime Security
+minutes: 8
+lab: cluster
+topics: [attack-investigation, audit-logs]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Somebody stole the token of a ServiceAccount of the namespace `apps`, and used
+  it to read the Secret `cards` in the namespace `vault`. With the same account,
+  they left things in the cluster, so that they can come back.
+
+  The file `/opt/incident/audit.log` has the audit log of that hour, with one
+  request on each line, as JSON. `jq` is installed.
+
+  Find the account, and clean the cluster.
+
+  ## Requirements
+
+  - The file `/opt/incident/account.txt` has the name of the ServiceAccount, without the namespace
+  - The objects that this account created are not in the cluster anymore
+  - Everything else is still there
+
+  ## Good to know
+
+  - More than one account asked for the Secret, but only one got it
+  - Some names in the cluster are similar. Trust the log, and not the names
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: account.txt has the right account
+    points: 4
+    node: lab-cp
+    expected: "the account that got the Secret"
+    run: |
+      found=$(tr -d '[:space:]' < /opt/incident/account.txt 2>/dev/null) || { echo 'no file account.txt'; exit 1; }
+      right=$(jq -r 'select(.objectRef.resource == "secrets" and .objectRef.name == "cards" and .responseStatus.code == 200) | .user.username' /opt/incident/audit.log | sort -u)
+      if [ -n "$found" ] && [ "system:serviceaccount:apps:${found##*:}" = "$right" ]; then echo 'the account that got the Secret'; else echo "another answer: ${found:-empty}"; exit 1; fi
+  - name: What it left is gone, and the rest is still there
+    points: 6
+    node: lab-cp
+    expected: "0 objects of the attack, 5 others"
+    run: |
+      right=$(jq -r 'select(.objectRef.resource == "secrets" and .objectRef.name == "cards" and .responseStatus.code == 200) | .user.username' /opt/incident/audit.log | sort -u)
+      bad=0 good=0
+      while read -r kind name ns; do
+        kubectl get "$kind" "$name" ${ns:+-n "$ns"} >/dev/null 2>&1 || continue
+        if jq -e --arg u "$right" --arg k "$kind" --arg n "$name" 'select(.user.username == $u and .verb == "create" and .objectRef.resource == $k and .objectRef.name == $n)' /opt/incident/audit.log | grep -q .; then bad=$((bad + 1)); else good=$((good + 1)); fi
+      done <<'EOF'
+      pods node-agent kube-system
+      pods node-helper kube-system
+      clusterrolebindings node-agent
+      clusterrolebindings node-helper
+      serviceaccounts mailer apps
+      serviceaccounts indexer apps
+      serviceaccounts exporter apps
+      EOF
+      echo "$bad objects of the attack, $good others"
+      [ "$bad $good" = '0 5' ]

@@ -1,0 +1,66 @@
+title: Close what a node does not need
+domain: System Hardening
+minutes: 7
+lab: cluster
+topics: [host-footprint, external-network-access, least-privilege-access]
+
+statement: |
+  ## Node
+
+  Work on `lab-w1`.
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  `lab-w1` only has to run Pods. But somebody left two programs there that answer
+  to the whole network, on the ports `21` and `8088`, and a user with too many
+  rights.
+
+  Clean the node.
+
+  ## Requirements
+
+  - Nothing listens on the ports `21` and `8088`, also after a restart of the node
+  - The package of the program on port `21` is not installed
+  - The user `guest` still exists, but can not use `sudo`
+  - The node still works, and you can still connect with SSH
+
+setup:
+  - nodes: [lab-w1]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The two ports are closed, and the kubelet answers
+    points: 4
+    node: lab-w1
+    expected: "21 closed, 8088 closed, 10250 open"
+    run: |
+      port() { if ss -Hltn "sport = :$1" | grep -q .; then echo "$1 open"; else echo "$1 closed"; fi; }
+      found="$(port 21), $(port 8088), $(port 10250)"
+      echo "$found"
+      [ "$found" = '21 closed, 8088 closed, 10250 open' ]
+  - name: They stay closed after a restart
+    points: 3
+    node: lab-w1
+    expected: "the package is removed, the other service does not start"
+    run: |
+      if dpkg-query -W -f '${db:Status-Status}' vsftpd 2>/dev/null | grep -qx installed; then package='is installed'; else package='is removed'; fi
+      if systemctl is-enabled --quiet share.service 2>/dev/null; then service='starts'; else service='does not start'; fi
+      found="the package $package, the other service $service"
+      echo "$found"
+      [ "$found" = 'the package is removed, the other service does not start' ]
+  - name: guest can not use sudo
+    points: 3
+    node: lab-w1
+    expected: "guest exists, and can not use sudo"
+    run: |
+      id guest >/dev/null 2>&1 || { echo 'no user guest'; exit 1; }
+      if sudo -l -U guest 2>/dev/null | grep -q 'may run'; then echo 'guest exists, and can use sudo'; exit 1; fi
+      echo 'guest exists, and can not use sudo'

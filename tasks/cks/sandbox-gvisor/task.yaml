@@ -1,0 +1,62 @@
+title: Run an application that you do not trust in gVisor
+domain: Minimize Microservice Vulnerabilities
+minutes: 5
+lab: cluster
+topics: [workload-isolation]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `lab` has two Deployments. `plugin` runs code from strangers, and
+  uses the kernel of the node directly, as every normal container.
+
+  `lab-w1` has gVisor, which gives a container its own kernel. In containerd, its
+  handler is `runsc`.
+
+  Create a RuntimeClass called `gvisor`, and use it for `plugin`.
+
+  ## Requirements
+
+  - The RuntimeClass `gvisor` uses the handler `runsc`
+  - The Pod of `plugin` runs in gVisor
+  - `site` stays as it is, and both Deployments have 1 Pod ready
+
+setup:
+  - nodes: [lab-w1]
+    script: gvisor.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The RuntimeClass uses gVisor
+    points: 4
+    node: lab-cp
+    expected: "handler runsc"
+    run: |
+      found=$(kubectl get runtimeclass gvisor -o jsonpath='{.handler}' 2>/dev/null) || { echo 'no RuntimeClass gvisor'; exit 1; }
+      echo "handler $found"
+      [ "$found" = runsc ]
+  - name: Only plugin runs in gVisor
+    points: 6
+    node: lab-cp
+    expected: "plugin: gVisor, site: the kernel of the node"
+    run: |
+      where() {
+        kubectl rollout status "deployment/$1" -n lab --timeout=5s >/dev/null 2>&1 || { echo "$1: not ready"; return; }
+        case "$(kubectl exec -n lab "deploy/$1" -- uname -r 2>/dev/null)" in *gvisor*) echo "$1: gVisor" ;; '') echo "$1: no answer" ;; *) echo "$1: the kernel of the node" ;; esac
+      }
+      found="$(where plugin), $(where site)"
+      echo "$found"
+      [ "$found" = 'plugin: gVisor, site: the kernel of the node' ]
