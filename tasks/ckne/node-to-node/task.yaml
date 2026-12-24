@@ -1,0 +1,68 @@
+title: Repair the traffic between the nodes
+domain: Core Infrastructure and CNI
+minutes: 9
+lab: cluster
+topics: [pod-connectivity, packet-level-tools]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-w1`, and on `lab-cp` for `kubectl`.
+
+  ```bash
+  seatrials ssh lab-w1
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Since somebody changed the firewall of a node, Pods on different nodes can not
+  talk. The Pods of the namespace `shop` show the problem: `client` runs on
+  `lab-w1`, and can not reach `web`, which runs on `lab-cp`. Every Pod is
+  `Running`, and both nodes are `Ready`.
+
+  Find the reason, and correct it.
+
+  ## Requirements
+
+  - `client` reaches `web` by its name: `kubectl exec -n shop client -- wget -qO- http://web`
+  - The traffic from `lab-cp` to the Pods of `lab-w1` works too
+  - The correction is still there after a restart of the node
+  - The firewall still refuses Telnet, the TCP port `23`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: guard.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The Pods talk between the nodes
+    points: 5
+    node: lab-cp
+    expected: "client to web by name: yes, lab-cp to client: yes"
+    run: |
+      if kubectl exec -n shop client -- wget -qO- -T 4 http://web 2>/dev/null | grep -q nginx; then a=yes; else a=no; fi
+      ip=$(kubectl get pod client -n shop -o jsonpath='{.status.podIP}' 2>/dev/null)
+      if [ -n "$ip" ] && ping -c 2 -W 2 "$ip" >/dev/null 2>&1; then b=yes; else b=no; fi
+      echo "client to web by name: $a, lab-cp to client: $b"
+      [ "$a $b" = 'yes yes' ]
+  - name: The firewall is right, now and after a restart
+    points: 5
+    node: lab-w1
+    expected: "now: Telnet refused, tunnel accepted; after a restart: Telnet refused, tunnel accepted"
+    run: |
+      look() {
+        rules=$(grep -vE '^[[:space:]]*#' | grep -E 'drop|reject')
+        if grep -qE 'tcp dport (23|telnet) ' <<< "$rules"; then t=refused; else t=accepted; fi
+        if grep -qE '(l4proto|protocol) (4|ipip|ipencap)' <<< "$rules"; then u=refused; else u=accepted; fi
+        echo "Telnet $t, tunnel $u"
+      }
+      if [ "$(systemctl is-enabled guard 2>/dev/null)" = enabled ] && nft -c -f /etc/guard.nft 2>/dev/null; then later=$(look < /etc/guard.nft); else later='the service guard does not start'; fi
+      found="now: $(nft list table inet guard 2>/dev/null | look); after a restart: $later"
+      echo "$found"
+      [ "$found" = 'now: Telnet refused, tunnel accepted; after a restart: Telnet refused, tunnel accepted' ]

@@ -1,0 +1,88 @@
+title: Use a Service of another cluster
+domain: Advanced Traffic Management
+minutes: 8
+lab: cluster
+topics: [cross-cluster-services]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  In this task there are two clusters, each with one node: `one` on `lab-cp`, and
+  `two` on `lab-w1`. On `lab-cp`, `kubectl` has a context for each:
+
+  ```bash
+  kubectl get nodes --context one
+  kubectl get nodes --context two
+  ```
+
+  Both have the Service `web` in the namespace `shop`, but the Pods of `web` run
+  only in `two`. The Pods of `one` must use them with the same name, `web`.
+
+  Cilium runs in both clusters, with the server of Cluster Mesh ready. The
+  program `cilium` is on `lab-cp`, and also has the option `--context`.
+
+  ## Requirements
+
+  - The clusters `one` and `two` are connected with Cluster Mesh
+  - The Service `web` is global in both clusters
+  - The Pods of `one` reach `http://web.shop`, with the answer of the Pods in `two`
+  - There are no Pods of `web` in `one`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: one.sh
+  - nodes: [lab-w1]
+    script: two.sh
+  - nodes: [lab-cp]
+    script: contexts.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The clusters are connected
+    points: 4
+    node: lab-cp
+    expected: "one to two: ready, two to one: ready"
+    run: |
+      export KUBECONFIG=/etc/kubernetes/clusters.conf
+      to() { if kubectl exec --context "$1" -n kube-system ds/cilium -c cilium-agent -- cilium-dbg status -o json 2>/dev/null | jq -e --arg n "$2" 'any(."cluster-mesh".clusters[]?; .name == $n and .ready)' >/dev/null; then echo ready; else echo 'not connected'; fi; }
+      found="one to two: $(to one two), two to one: $(to two one)"
+      echo "$found"
+      [ "$found" = 'one to two: ready, two to one: ready' ]
+  - name: The Service is global in both clusters
+    points: 2
+    node: lab-cp
+    expected: "global in one: true, global in two: true"
+    run: |
+      export KUBECONFIG=/etc/kubernetes/clusters.conf
+      is() { kubectl get service web -n shop --context "$1" -o json 2>/dev/null | jq -r '.metadata.annotations["service.cilium.io/global"] // "false"'; }
+      found="global in one: $(is one), global in two: $(is two)"
+      echo "$found"
+      [ "$found" = 'global in one: true, global in two: true' ]
+  - name: The Pods of one use the application of two
+    points: 4
+    node: lab-cp
+    expected: "http://web.shop from one: web of the cluster two, Pods of web in one: 0"
+    run: |
+      export KUBECONFIG=/etc/kubernetes/clusters.conf
+      out=$(kubectl exec --context one -n shop deploy/client -- curl -s -m 4 http://web.shop 2>/dev/null)
+      pods=$(kubectl get endpointslices --context one -n shop -l kubernetes.io/service-name=web,endpointslice.kubernetes.io/managed-by=endpointslice-controller.k8s.io -o json | jq '[.items[].endpoints[]?] | length')
+      found="http://web.shop from one: ${out:-no answer}, Pods of web in one: $pods"
+      echo "$found"
+      [ "$found" = 'http://web.shop from one: web of the cluster two, Pods of web in one: 0' ]

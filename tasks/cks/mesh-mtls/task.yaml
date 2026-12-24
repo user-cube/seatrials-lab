@@ -3,6 +3,10 @@ domain: Minimize Microservice Vulnerabilities
 minutes: 8
 lab: cluster
 topics: [pod-to-pod-encryption]
+also:
+  ckne:
+    domain: Network Security and Policy
+    topics: [network-encryption]
 
 statement: |
   ## Node

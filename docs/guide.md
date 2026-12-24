@@ -21,7 +21,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
 - You can check a task as many times as you want. You get points for each part that is right.
-- Some tasks are in more than one exam. They have one result, so what you solve for the CKA is solved for the CKAD and the CKS too.
+- Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
 - `seatrials reset --progress` deletes your best results.
 
 ## What you can open

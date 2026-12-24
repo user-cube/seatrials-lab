@@ -1,0 +1,70 @@
+title: Give a Pod a second network interface
+domain: Core Infrastructure and CNI
+minutes: 8
+lab: cluster
+topics: [multi-interface-pods, cni-plugins]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The node `lab-w1` has a separate network for storage, on the bridge
+  `br-storage`, with the range `172.30.0.0/24`. The Deployment `player` in the
+  namespace `media` needs an interface on it.
+
+  Multus runs in this cluster, so a Pod can have more than one interface.
+
+  ## Requirements
+
+  - There is a NetworkAttachmentDefinition called `storage` in the namespace `media`
+  - It uses the plugin `bridge` with the bridge `br-storage`, and the addresses from `172.30.0.100` to `172.30.0.150`
+  - The Pod of `player` has a second interface called `storage0` on this network
+  - Its first interface, `eth0`, still works as before
+
+  The server of the storage answers at `http://172.30.0.1:8000`.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: storage.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The network is right
+    points: 4
+    node: lab-cp
+    expected: "bridge on br-storage, from 172.30.0.100 to 172.30.0.150"
+    run: |
+      net=$(kubectl get network-attachment-definitions storage -n media -o jsonpath='{.spec.config}' 2>/dev/null) || { echo 'no NetworkAttachmentDefinition storage in media'; exit 1; }
+      found=$(jq -r '(.plugins[0]? // .) as $p | ($p.ipam.ranges[0][0]? // $p.ipam) as $r | "\($p.type) on \($p.bridge), from \($r.rangeStart) to \($r.rangeEnd)"' <<< "$net" 2>/dev/null) || found='the config is not valid JSON'
+      echo "$found"
+      [ "$found" = 'bridge on br-storage, from 172.30.0.100 to 172.30.0.150' ]
+  - name: player has both interfaces, and reaches the storage
+    points: 6
+    node: lab-cp
+    expected: "storage0 in the range, eth0 in 10.244.0.0/16, storage: yes, cluster: yes"
+    run: |
+      pod=$(kubectl get pods -n media -l app=player -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null and any(.status.conditions[]?; .type == "Ready" and .status == "True"))][0].metadata.name // empty')
+      [ -n "$pod" ] || { echo 'no Pod of player is ready'; exit 1; }
+      run() { kubectl exec -n media "$pod" -- "$@" 2>/dev/null; }
+      addr() { run ip -4 -o addr show "$1" | grep -oE 'inet [0-9.]+' | cut -d' ' -f2; }
+      s=$(addr storage0) e=$(addr eth0)
+      last=${s##*.}
+      if [ "${s%.*}" = 172.30.0 ] && [ "$last" -ge 100 ] && [ "$last" -le 150 ]; then s='in the range'; else s="with ${s:-no address}"; fi
+      case $e in 10.244.*) e='in 10.244.0.0/16' ;; *) e="with ${e:-no address}" ;; esac
+      if run wget -qO- -T 3 http://172.30.0.1:8000/ | grep -q storage; then a=yes; else a=no; fi
+      if run wget -qO- -T 3 http://web.media.svc.cluster.local | grep -q nginx; then b=yes; else b=no; fi
+      found="storage0 $s, eth0 $e, storage: $a, cluster: $b"
+      echo "$found"
+      [ "$found" = 'storage0 in the range, eth0 in 10.244.0.0/16, storage: yes, cluster: yes' ]

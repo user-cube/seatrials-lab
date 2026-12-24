@@ -1,0 +1,85 @@
+title: Replace kube-proxy with Cilium
+domain: Service Networking and DNS
+minutes: 8
+lab: cluster
+topics: [kube-proxy-and-alternatives, l4-services]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-cp`, where `kubectl` works, and on `lab-w1` for its firewall.
+
+  ```bash
+  seatrials ssh lab-cp
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  In this cluster, `kube-proxy` writes the rules of the Services in iptables.
+  Cilium 1.20.6 is the network plugin, and can do the same work with eBPF.
+
+  Give this work to Cilium, and remove `kube-proxy`. The program `cilium` is on
+  `lab-cp`.
+
+  ## Requirements
+
+  - Cilium has `kubeProxyReplacement` on, and talks to the API server at `10.110.0.11`, port `6443`, without a Service
+  - The DaemonSet and the ConfigMap `kube-proxy` are not in the cluster anymore
+  - The iptables rules that `kube-proxy` made for the Services are not on the nodes anymore
+  - The Services still work, such as `web` in `shop` on the port `30080` of each node
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+  - nodes: [lab-cp, lab-w1]
+    script: rules.sh
+
+checks:
+  - name: Cilium does the work, and kube-proxy is gone
+    points: 4
+    node: lab-cp
+    expected: "replacement True, API server at 10.110.0.11:6443, no kube-proxy"
+    run: |
+      mode=$(kubectl exec -n kube-system ds/cilium -c cilium-agent -- cilium-dbg status 2>/dev/null | awk '/^KubeProxyReplacement:/ {print $2}')
+      api=$(kubectl get daemonset cilium -n kube-system -o json | jq -r '[.spec.template.spec.containers[] | select(.name == "cilium-agent") | .env[]] | from_entries | "\(.KUBERNETES_SERVICE_HOST // "the Service"):\(.KUBERNETES_SERVICE_PORT // "")"')
+      left=$(kubectl get daemonset,configmap -n kube-system -o name | grep '/kube-proxy$' | paste -sd' ' -)
+      found="replacement ${mode:-unknown}, API server at ${api%:}, ${left:-no kube-proxy}"
+      echo "$found"
+      [ "$found" = 'replacement True, API server at 10.110.0.11:6443, no kube-proxy' ]
+  - name: The rules are gone from lab-cp
+    points: 1
+    node: lab-cp
+    expected: "0 rules of Services"
+    run: |
+      n=$(iptables-save | grep -c '^-A KUBE-\(SVC\|SEP\|SERVICES\|NODEPORTS\)')
+      echo "$n rules of Services"; [ "$n" = 0 ]
+  - name: The rules are gone from lab-w1
+    points: 1
+    node: lab-w1
+    expected: "0 rules of Services"
+    run: |
+      n=$(iptables-save | grep -c '^-A KUBE-\(SVC\|SEP\|SERVICES\|NODEPORTS\)')
+      echo "$n rules of Services"; [ "$n" = 0 ]
+  - name: Without kube-proxy, the Services work
+    points: 4
+    node: lab-cp
+    expected: "no kube-proxy, a new Service: yes, port 30080: yes and yes, DNS: yes"
+    run: |
+      trap 'kubectl delete service service-of-the-check -n shop --ignore-not-found >/dev/null 2>&1' EXIT
+      if pgrep -x kube-proxy >/dev/null; then p='kube-proxy runs'; else p='no kube-proxy'; fi
+      kubectl expose deployment web -n shop --name service-of-the-check --port=80 >/dev/null 2>&1; sleep 2
+      try() { if curl -fs -m 4 "http://$1" 2>/dev/null | grep -q nginx; then echo yes; else echo no; fi; }
+      ip=$(kubectl get service service-of-the-check -n shop -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+      if kubectl exec -n shop deploy/web -- wget -qO- -T 4 http://web.shop.svc.cluster.local 2>/dev/null | grep -q nginx; then d=yes; else d=no; fi
+      found="$p, a new Service: $(try "$ip"), port 30080: $(try 10.110.0.11:30080) and $(try 10.110.0.12:30080), DNS: $d"
+      echo "$found"
+      [ "$found" = 'no kube-proxy, a new Service: yes, port 30080: yes and yes, DNS: yes' ]

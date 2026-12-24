@@ -10,6 +10,9 @@ also:
   cks:
     domain: Cluster Setup
     topics: [cluster-network-policies]
+  ckne:
+    domain: Network Security and Policy
+    topics: [network-policies]
 
 statement: |
   ## Node

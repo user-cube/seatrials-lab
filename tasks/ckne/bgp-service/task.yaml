@@ -1,0 +1,87 @@
+title: Announce a Service to a router with BGP
+domain: Advanced Traffic Management
+minutes: 9
+lab: cluster
+topics: [network-routing, l4-services]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Services `web` and `admin` in the namespace `shop` have the type
+  `LoadBalancer`, and each one has an address from `172.20.0.0/24`. The router of
+  the network does not know these addresses, so nobody outside the cluster can
+  use them.
+
+  The router is a program, FRR, on `lab-cp`. It has the address `10.110.0.11` and
+  the ASN `65000`. It already waits for `lab-w1` with the ASN `65010`.
+
+  Cilium is the network plugin, with its BGP control plane on. Use it to announce
+  the address of `web` to the router.
+
+  ## Requirements
+
+  - `lab-w1`, and only this node, has a BGP session with the router
+  - The router has a route to the address of `web`
+  - Only the Services with the label `announce: "yes"` are announced, and `web` has it. The address of `admin` stays private
+
+  To see the sessions and the routes of the router:
+
+  ```bash
+  sudo vtysh -c 'show bgp summary'
+  sudo vtysh -c 'show ip bgp'
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+  - nodes: [lab-cp]
+    script: router.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The session is up, only from lab-w1
+    points: 4
+    node: lab-cp
+    expected: "10.110.0.12 with ASN 65010: Established; nodes with BGP: lab-w1"
+    run: |
+      state=$(vtysh -c 'show bgp summary json' 2>/dev/null | jq -r '(.ipv4Unicast.peers["10.110.0.12"] // {}) | "10.110.0.12 with ASN \(.remoteAs // "?"): \(.state // "no session")"')
+      nodes=$(kubectl get ciliumbgpnodeconfigs -o json 2>/dev/null | jq -r '[.items[].metadata.name] | sort | join(" ")')
+      found="$state; nodes with BGP: ${nodes:-none}"
+      echo "$found"
+      [ "$found" = '10.110.0.12 with ASN 65010: Established; nodes with BGP: lab-w1' ]
+  - name: The router has a route to web, and not to admin
+    points: 6
+    node: lab-cp
+    expected: "web: through 10.110.0.12, admin: no route, a new Service with the label: yes, others: 0"
+    run: |
+      trap 'kubectl delete service service-of-the-check -n shop --ignore-not-found >/dev/null 2>&1' EXIT
+      address() { kubectl get service "$1" -n shop -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null; }
+      routes() { vtysh -c 'show ip bgp json' 2>/dev/null; }
+      web=$(address web) admin=$(address admin)
+      hop=$(routes | jq -r --arg p "$web/32" '.routes[$p][0].nexthops[0].ip // empty')
+      if routes | jq -e --arg p "$admin/32" '.routes[$p]' >/dev/null; then a='has a route'; else a='no route'; fi
+      others=$(routes | jq --arg w "$web/32" --arg a "$admin/32" '[.routes | keys[] | select(. != $w and . != $a)] | length')
+      kubectl create service loadbalancer service-of-the-check -n shop --tcp=80 --dry-run=client -o json | jq '.metadata.labels.announce = "yes" | .spec.selector = {app: "web"}' | kubectl apply -f - >/dev/null 2>&1
+      new=no
+      for _ in $(seq 8); do
+        sleep 1; ip=$(address service-of-the-check)
+        if [ -n "$ip" ] && routes | jq -e --arg p "$ip/32" '.routes[$p]' >/dev/null; then new=yes; break; fi
+      done
+      found="web: ${hop:+through }${hop:-no route}, admin: $a, a new Service with the label: $new, others: ${others:-?}"
+      echo "$found"
+      [ "$found" = 'web: through 10.110.0.12, admin: no route, a new Service with the label: yes, others: 0' ]

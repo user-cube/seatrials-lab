@@ -1,0 +1,78 @@
+title: Leave the cluster with a fixed address
+domain: Advanced Traffic Management
+minutes: 7
+lab: cluster
+topics: [egress-gateways]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The application `billing` in the namespace `bank` uses the server of a partner,
+  at `http://172.30.0.1:8080`, outside the cluster. The firewall of the partner
+  accepts only the address `10.110.0.50`, but the Pods of `billing` run on both
+  nodes, and leave with the address of their node.
+
+  The node `lab-w1` has the address `10.110.0.50` too. Cilium is the network
+  plugin, with its egress gateway on. Create a CiliumEgressGatewayPolicy called
+  `billing`.
+
+  ## Requirements
+
+  - All the Pods of `billing` reach the partner with the address `10.110.0.50`, through `lab-w1`
+  - Only the traffic to the network of the partner, `172.30.0.0/24`, uses this address
+  - The other applications, such as `web` in the same namespace, do not use it
+
+  The server of the partner shows the address that it sees:
+
+  ```bash
+  kubectl exec -n bank daemonset/billing -- curl -s http://172.30.0.1:8080
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-w1]
+    script: address.sh
+  - nodes: [lab-cp]
+    script: partner.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: billing leaves with the fixed address, from both nodes
+    points: 6
+    node: lab-cp
+    expected: "lab-cp: welcome, 10.110.0.50; lab-w1: welcome, 10.110.0.50"
+    run: |
+      from() { kubectl exec -n bank "$(kubectl get pods -n bank -l app=billing --field-selector "spec.nodeName=$1" -o name | head -1)" -- curl -s -m 4 http://172.30.0.1:8080 2>/dev/null || echo 'no answer'; }
+      found="lab-cp: $(from lab-cp); lab-w1: $(from lab-w1)"
+      echo "$found"
+      [ "$found" = 'lab-cp: welcome, 10.110.0.50; lab-w1: welcome, 10.110.0.50' ]
+  - name: The rest does not use it
+    points: 4
+    node: lab-cp
+    expected: "billing: only to 172.30.0.0/24, web: another address"
+    run: |
+      policy=$(kubectl get ciliumegressgatewaypolicy billing -o json 2>/dev/null) || { echo 'no CiliumEgressGatewayPolicy billing'; exit 1; }
+      to=$(jq -r '.spec.destinationCIDRs | join(" ")' <<< "$policy")
+      web='another address'
+      for p in $(kubectl get pods -n bank -l app=web -o name); do
+        if kubectl exec -n bank "$p" -- curl -s -m 4 http://172.30.0.1:8080 2>/dev/null | grep -q '10\.110\.0\.50'; then web='10.110.0.50 too'; fi
+      done
+      found="billing: only to $to, web: $web"
+      echo "$found"
+      [ "$found" = 'billing: only to 172.30.0.0/24, web: another address' ]
