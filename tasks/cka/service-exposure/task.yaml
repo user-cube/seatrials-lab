@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Services and Networking
     topics: [services, debugging]
+  ckne:
+    domain: Service Networking and DNS
+    topics: [l4-services, service-traffic-problems]
 
 statement: |
   ## Node

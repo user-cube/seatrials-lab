@@ -1,0 +1,74 @@
+title: Give a namespace its own Pod addresses
+domain: Core Infrastructure and CNI
+minutes: 8
+lab: cluster
+topics: [ipam-and-pod-addresses]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  This cluster uses Cilium, with more than one pool of addresses possible. Today
+  every Pod has an address from the pool `default`.
+
+  A partner accepts only connections from the range `10.60.0.0/24`. The Pods of
+  the namespace `billing` must have addresses of this range.
+
+  ## Requirements
+
+  - There is a CiliumPodIPPool called `partners`, with the range `10.60.0.0/24`
+  - Each node takes 32 addresses at a time from it
+  - The 2 Pods of the Deployment `ledger` in `billing` run with addresses of this range, and so does every new Pod of `billing`
+  - The Pods of the other namespaces, such as `shop`, stay in the pool `default`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The pool has the right range
+    points: 3
+    node: lab-cp
+    expected: "partners: 10.60.0.0/24, 32 addresses for each node"
+    run: |
+      pool=$(kubectl get ciliumpodippool partners -o json 2>/dev/null) || { echo 'no CiliumPodIPPool partners'; exit 1; }
+      found=$(jq -r '"partners: \([.spec.ipv4.cidrs[]? | if type == "object" then .cidr else . end] | join(" ")), \(pow(2; 32 - (.spec.ipv4.maskSize // 32)) | floor) addresses for each node"' <<< "$pool")
+      echo "$found"
+      [ "$found" = 'partners: 10.60.0.0/24, 32 addresses for each node' ]
+  - name: ledger uses the pool, and shop does not
+    points: 4
+    node: lab-cp
+    expected: "ledger: 2 Pods ready in 10.60.0.0/24, 0 others; shop: 0 in 10.60.0.0/24"
+    run: |
+      count() { kubectl get pods -n "$1" -l "app=$2" -o json | jq --arg want "$3" '[.items[] | select(.metadata.deletionTimestamp == null and any(.status.conditions[]?; .type == "Ready" and .status == "True")) | select((.status.podIP | startswith("10.60.0.")) == ($want == "in"))] | length'; }
+      found="ledger: $(count billing ledger in) Pods ready in 10.60.0.0/24, $(count billing ledger out) others; shop: $(count shop web in) in 10.60.0.0/24"
+      echo "$found"
+      [ "$found" = 'ledger: 2 Pods ready in 10.60.0.0/24, 0 others; shop: 0 in 10.60.0.0/24' ]
+  - name: A new Pod of billing uses it too
+    points: 3
+    node: lab-cp
+    expected: "a new Pod is in 10.60.0.0/24, and reaches shop"
+    run: |
+      trap 'kubectl delete pod pod-of-the-check -n billing --ignore-not-found --wait=false >/dev/null 2>&1' EXIT
+      kubectl run pod-of-the-check -n billing --image=nginx:alpine --restart=Never >/dev/null 2>&1
+      kubectl wait pod/pod-of-the-check -n billing --for=condition=Ready --timeout=15s >/dev/null 2>&1 || { echo 'a new Pod does not start'; exit 1; }
+      ip=$(kubectl get pod pod-of-the-check -n billing -o jsonpath='{.status.podIP}')
+      case $ip in 10.60.0.*) where='in 10.60.0.0/24' ;; *) where="at $ip" ;; esac
+      if kubectl exec -n billing pod-of-the-check -- wget -qO- -T 4 http://web.shop 2>/dev/null | grep -q nginx; then reach='reaches shop'; else reach='does not reach shop'; fi
+      echo "a new Pod is $where, and $reach"
+      [ "$where, $reach" = 'in 10.60.0.0/24, reaches shop' ]

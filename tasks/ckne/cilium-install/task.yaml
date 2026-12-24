@@ -1,0 +1,75 @@
+title: Install Cilium in a cluster without a network
+domain: Core Infrastructure and CNI
+minutes: 7
+lab: cluster
+topics: [cni-plugins, ipam-and-pod-addresses]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  This cluster has no network plugin. Its nodes are `NotReady`, and new Pods do
+  not start. Install Cilium.
+
+  The program `cilium` is on `lab-cp`, in `/usr/local/bin`.
+
+  ## Requirements
+
+  - Cilium has the version `1.20.6`, and runs on both nodes
+  - Each Pod has an address from the `podCIDR` of its node, such as `10.244.1.0/24`
+  - Both nodes are `Ready`
+  - The Pods of the DaemonSet `web` in the namespace `shop` answer each other, also from one node to the other
+
+  Do not change `kube-proxy`.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: pods.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Cilium runs on both nodes, and they are Ready
+    points: 4
+    node: lab-cp
+    expected: "Cilium v1.20.6 on 2 nodes, 2 nodes Ready"
+    run: |
+      cilium=$(kubectl get daemonset cilium -n kube-system -o json 2>/dev/null) || { echo 'no DaemonSet cilium in kube-system'; exit 1; }
+      found=$(jq -r '"Cilium \(.spec.template.spec.containers[0].image | capture(":(?<v>v[0-9.]+)").v) on \(.status.numberReady) nodes"' <<< "$cilium")
+      ready=$(kubectl get nodes -o json | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length')
+      echo "$found, $ready nodes Ready"
+      [ "$found, $ready" = 'Cilium v1.20.6 on 2 nodes, 2' ]
+  - name: The Pods have addresses from their node
+    points: 3
+    node: lab-cp
+    expected: "web on lab-cp in 10.244.0.0/24, web on lab-w1 in 10.244.1.0/24"
+    run: |
+      nodes=$(kubectl get nodes -o json)
+      found=$(kubectl get pods -n shop -l app=web -o json | jq -r --argjson nodes "$nodes" '[.items[] | select(.status.podIP) | .spec.nodeName as $n | ($nodes.items[] | select(.metadata.name == $n) | .spec.podCIDR) as $c | "web on \($n) \(if (.status.podIP | split(".")[:3]) == ($c | split(".")[:3]) then "in \($c)" else "with \(.status.podIP)" end)"] | sort | join(", ")')
+      echo "${found:-no Pod has an address}"
+      [ "$found" = 'web on lab-cp in 10.244.0.0/24, web on lab-w1 in 10.244.1.0/24' ]
+  - name: The Pods answer from one node to the other
+    points: 3
+    node: lab-cp
+    expected: "lab-cp to lab-w1: yes, lab-w1 to lab-cp: yes, by name: yes"
+    run: |
+      pods=$(kubectl get pods -n shop -l app=web -o json)
+      get() { jq -r --arg n "$1" "[.items[] | select(.spec.nodeName == \$n)][0] | $2 // empty" <<< "$pods"; }
+      try() { if [ -n "$1" ] && [ -n "$2" ] && kubectl exec -n shop "$1" -- wget -qO- -T 3 "http://$2" 2>/dev/null | grep -q nginx; then echo yes; else echo no; fi; }
+      a=$(get lab-cp .metadata.name) b=$(get lab-w1 .metadata.name)
+      found="lab-cp to lab-w1: $(try "$a" "$(get lab-w1 .status.podIP)"), lab-w1 to lab-cp: $(try "$b" "$(get lab-cp .status.podIP)"), by name: $(try "$b" web.shop.svc.cluster.local)"
+      echo "$found"
+      [ "$found" = 'lab-cp to lab-w1: yes, lab-w1 to lab-cp: yes, by name: yes' ]

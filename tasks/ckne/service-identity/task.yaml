@@ -1,0 +1,66 @@
+title: Accept only one ServiceAccount in an application
+domain: Network Security and Policy
+minutes: 7
+lab: cluster
+topics: [pod-identity-and-authorization]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `bank` is in the mesh of Istio, with the Deployments `web`,
+  `batch` and `ledger`. Each one has a ServiceAccount with its own name. Today,
+  every Pod can do everything in `ledger`.
+
+  Create an AuthorizationPolicy called `ledger`, which decides by the identity of
+  the Pod and not by its address.
+
+  ## Requirements
+
+  - The Pods with the ServiceAccount `web` can send `GET` requests to `ledger`
+  - They can not use other methods, such as `POST`
+  - Nobody else can use `ledger`, for example `batch`
+  - The other applications work as before: `batch` still reaches `web`
+
+  To try a request:
+
+  ```bash
+  kubectl exec -n bank deploy/web -c nginx -- curl -s -o /dev/null -w '%{http_code}\n' http://ledger
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: ledger accepts only GET from web
+    points: 6
+    node: lab-cp
+    expected: "web GET: 200, web POST: 403, batch GET: 403"
+    run: |
+      try() { kubectl exec -n bank "deploy/$1" -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' -X "$2" "http://$3" 2>/dev/null; }
+      found="web GET: $(try web GET ledger), web POST: $(try web POST ledger), batch GET: $(try batch GET ledger)"
+      echo "$found"
+      [ "$found" = 'web GET: 200, web POST: 403, batch GET: 403' ]
+  - name: The policy uses the identity, and the rest works as before
+    points: 4
+    node: lab-cp
+    expected: "ledger: ALLOW by ServiceAccount, batch to web: 200"
+    run: |
+      policy=$(kubectl get authorizationpolicy ledger -n bank -o json 2>/dev/null) || { echo 'no AuthorizationPolicy ledger in bank'; exit 1; }
+      by=$(jq -r 'if any(.spec.rules[]?.from[]?.source; .principals or .serviceAccounts) then "ServiceAccount" else "something else" end' <<< "$policy")
+      code=$(kubectl exec -n bank deploy/batch -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://web 2>/dev/null)
+      found="ledger: $(jq -r '.spec.action // "ALLOW"' <<< "$policy") by $by, batch to web: ${code:-no answer}"
+      echo "$found"
+      [ "$found" = 'ledger: ALLOW by ServiceAccount, batch to web: 200' ]

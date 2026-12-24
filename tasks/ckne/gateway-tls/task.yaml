@@ -1,0 +1,59 @@
+title: Add HTTPS to a Gateway with cert-manager
+domain: Network Security and Policy
+minutes: 8
+lab: cluster
+topics: [gateway-tls-certificates, gateway-api]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Gateway `web` in the namespace `shop` answers only with HTTP. The
+  application must answer with HTTPS too, at `https://shop.example.com`.
+
+  cert-manager runs in the cluster, and follows the Gateways. The Issuer `lab-ca`
+  in `shop` signs the certificates.
+
+  ## Requirements
+
+  - The Gateway `web` has a new listener called `https`, on the port `443`, for the host `shop.example.com`
+  - The certificate comes from the Issuer `lab-ca`, and cert-manager keeps it in the Secret `shop-tls`
+  - `https://shop.example.com` answers with the application
+  - The listener `http` still works
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: cert-manager made the certificate
+    points: 4
+    node: lab-cp
+    expected: "shop-tls: ready, for shop.example.com, from Issuer lab-ca"
+    run: |
+      found=$(kubectl get certificates -n shop -o json | jq -r '[.items[] | select(.spec.secretName == "shop-tls") | "shop-tls: \(if any(.status.conditions[]?; .type == "Ready" and .status == "True") then "ready" else "not ready" end), for \(.spec.dnsNames // [] | join(" ")), from \(.spec.issuerRef.kind // "Issuer") \(.spec.issuerRef.name)"][0] // "no Certificate for shop-tls"')
+      echo "$found"
+      [ "$found" = 'shop-tls: ready, for shop.example.com, from Issuer lab-ca' ]
+  - name: The Gateway answers with HTTPS and HTTP
+    points: 6
+    node: lab-cp
+    expected: "listener https on 443 for shop.example.com, HTTPS: store, HTTP: store"
+    run: |
+      listener=$(kubectl get gateway web -n shop -o json | jq -r '[.spec.listeners[] | select(.name == "https") | "listener https on \(.port) for \(.hostname // "any host")"][0] // "no listener https"')
+      ip=$(kubectl get service web-istio -n shop -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+      a=$(curl -s -m 5 --cacert <(kubectl get secret lab-ca -n shop -o jsonpath='{.data.tls\.crt}' | base64 -d) --resolve "shop.example.com:443:$ip" https://shop.example.com/ 2>/dev/null | head -c 40)
+      b=$(curl -s -m 5 --resolve "shop.example.com:80:$ip" http://shop.example.com/ 2>/dev/null | head -c 40)
+      found="$listener, HTTPS: ${a:-no answer}, HTTP: ${b:-no answer}"
+      echo "$found"
+      [ "$found" = 'listener https on 443 for shop.example.com, HTTPS: store, HTTP: store' ]

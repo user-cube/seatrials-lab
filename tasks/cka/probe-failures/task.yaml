@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Application Observability and Maintenance
     topics: [probes-and-health-checks, debugging]
+  ckne:
+    domain: Service Networking and DNS
+    topics: [pod-endpoint-availability]
 
 statement: |
   ## Node

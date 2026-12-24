@@ -1,0 +1,72 @@
+title: Count the refused packets in Prometheus
+domain: Observability
+minutes: 7
+lab: cluster
+topics: [network-metrics]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The database `db` in the namespace `data` has a NetworkPolicy, and accepts only
+  the namespace `orders`. The Pods of other namespaces try to use it too. You want
+  to see in Prometheus how many packets the network refuses, and from where.
+
+  Cilium 1.20.6 is the network plugin, with Hubble. The program `cilium` is on
+  `lab-cp`. Prometheus answers at `http://10.110.0.11:30090`, and already reads
+  every Service with the annotation `prometheus.io/scrape`.
+
+  ## Requirements
+
+  - Hubble has the metric `drop`, with the labels `source_namespace` and `destination_namespace`
+  - Prometheus has the metric `hubble_drop_total` from both nodes
+  - `/opt/namespace.txt` on `lab-cp` has the name of the namespace with the most refused packets to `data`
+
+  To ask Prometheus something:
+
+  ```bash
+  curl -s http://10.110.0.11:30090/api/v1/query --data-urlencode 'query=up' | jq
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: clean.sh
+  - nodes: [lab-cp]
+    script: cilium.sh
+  - nodes: [lab-cp]
+    script: apps.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Prometheus has the metric, with the namespaces
+    points: 6
+    node: lab-cp
+    expected: "hubble-metrics from 2 nodes, refused to data from: emails reports search"
+    run: |
+      ask() { curl -s -m 5 http://10.110.0.11:30090/api/v1/query --data-urlencode "query=$1"; }
+      nodes=$(ask 'up{service="hubble-metrics"} == 1' | jq '.data.result | length')
+      from=$(ask 'sum by (source_namespace) (hubble_drop_total{destination_namespace="data"}) > 0' | jq -r '[.data.result[] | .metric.source_namespace // "unknown"] | sort | join(" ")')
+      found="hubble-metrics from ${nodes:-0} nodes, refused to data from: ${from:-no data}"
+      echo "$found"
+      [ "$found" = 'hubble-metrics from 2 nodes, refused to data from: emails reports search' ]
+  - name: The namespace is right
+    points: 4
+    node: lab-cp
+    expected: "the namespace with the most refused packets"
+    run: |
+      [ -f /opt/namespace.txt ] || { echo 'no file /opt/namespace.txt'; exit 1; }
+      right=$(kubectl get deployments -A -o json | jq -r '.items[] | select(.metadata.name == "app") | select(.spec.template.spec.containers[0].command[2] | contains("sleep 1;")) | .metadata.namespace')
+      found=$(tr -d '[:space:]' < /opt/namespace.txt)
+      if [ -n "$right" ] && [ "$found" = "$right" ]; then echo 'the namespace with the most refused packets'; else echo "another answer: ${found:-empty}"; exit 1; fi

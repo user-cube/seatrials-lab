@@ -1,0 +1,72 @@
+title: Find a Pod by its packets
+domain: Core Infrastructure and CNI
+minutes: 7
+lab: cluster
+topics: [packet-level-tools]
+
+statement: |
+  ## Nodes
+
+  Work on `lab-w1`, and on `lab-cp` for `kubectl`.
+
+  ```bash
+  seatrials ssh lab-w1
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The firewall shows strange UDP packets that go to `10.110.0.11`, the address of
+  `lab-cp`. They come from the address of `lab-w1`, so nobody knows which Pod
+  sends them. It is one of the Pods of the namespace `apps`, which all run on
+  `lab-w1`.
+
+  Use `tcpdump` on `lab-w1` to find it. The Pod sends one packet every 2 seconds.
+
+  ## Requirements
+
+  All the files are on `lab-w1`:
+
+  - `/opt/port.txt` has the UDP port that the packets go to
+  - `/opt/pod.txt` has the name of the Pod that sends them
+  - `/opt/capture.pcap` is a capture of `tcpdump` with 3 or more of these packets, and no others
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The port is right
+    points: 3
+    node: lab-w1
+    expected: "the port of the packets"
+    run: |
+      [ -f /opt/port.txt ] || { echo 'no file /opt/port.txt'; exit 1; }
+      right=$(timeout 15 tcpdump -i any -nn -c 1 'udp and dst host 10.110.0.11' 2>/dev/null | grep -oE '10\.110\.0\.11\.[0-9]+' | cut -d. -f5)
+      [ -n "$right" ] || { echo 'the packets stopped: start the task again'; exit 1; }
+      found=$(tr -d '[:space:]' < /opt/port.txt)
+      if [ "$found" = "$right" ]; then echo 'the port of the packets'; else echo "another port: ${found:-empty}"; exit 1; fi
+  - name: The Pod is right
+    points: 4
+    node: lab-w1
+    expected: "the Pod that sends the packets"
+    run: |
+      [ -f /opt/pod.txt ] || { echo 'no file /opt/pod.txt'; exit 1; }
+      ip=$(timeout 15 tcpdump -i any -nn -c 1 'udp and dst host 10.110.0.11 and src net 10.244.0.0/16' 2>/dev/null | grep -oE '10\.244\.[0-9]+\.[0-9]+' | head -1)
+      [ -n "$ip" ] || { echo 'the packets stopped: start the task again'; exit 1; }
+      right=$(for p in $(crictl pods -q --namespace apps --state ready); do crictl inspectp "$p" | jq -r --arg ip "$ip" 'select(.status.network.ip == $ip) | .status.metadata.name'; done)
+      found=$(tr -d '[:space:]' < /opt/pod.txt); found=${found#pod/}
+      if [ -n "$right" ] && [ "${found#apps/}" = "$right" ]; then echo 'the Pod that sends the packets'; else echo "another answer: ${found:-empty}"; exit 1; fi
+  - name: The capture has only these packets
+    points: 3
+    node: lab-w1
+    expected: "3 or more UDP packets to 10.110.0.11, 0 others"
+    run: |
+      [ -f /opt/capture.pcap ] || { echo 'no file /opt/capture.pcap'; exit 1; }
+      count() { cat /opt/capture.pcap | tcpdump -nn -r - "$@" 2>/dev/null | grep -c .; }
+      all=$(count) good=$(count 'udp and dst host 10.110.0.11 and dst portrange 20000-29999')
+      if [ "$good" -ge 3 ] && [ "$good" = "$all" ]; then echo '3 or more UDP packets to 10.110.0.11, 0 others'; else echo "$good UDP packets to 10.110.0.11, $((all - good)) others"; exit 1; fi

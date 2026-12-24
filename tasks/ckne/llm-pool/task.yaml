@@ -1,0 +1,72 @@
+title: Send requests to a language model with an InferencePool
+domain: Advanced Traffic Management
+minutes: 8
+lab: cluster
+topics: [llm-traffic, gateway-api]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `llama` in the namespace `ai` has two servers of a language
+  model, on the port `8000`. A request to a model can take a long time, so the
+  Gateway must not choose a server by turns. The endpoint picker, in the Service
+  `picker`, on the port `9002`, knows how busy each server is, and chooses one.
+
+  The Gateway `models` is ready, with Istio. It has no routes. The server is a
+  simulator, so its answers make no sense.
+
+  ## Requirements
+
+  - There is an InferencePool called `llama` in `ai`, with the Pods of `llama` and the port `8000`
+  - The pool uses the endpoint picker `picker`
+  - An HTTPRoute called `llama` sends the paths that start with `/v1` from the Gateway `models` to the pool
+  - A request to the model through the Gateway gets an answer
+
+  To try a request:
+
+  ```bash
+  ip=$(kubectl get service models-istio -n ai -o jsonpath='{.spec.clusterIP}')
+  curl -i http://$ip/v1/completions -H 'Content-Type: application/json' -d '{"model": "llama", "prompt": "Hello"}'
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The pool has the servers and the picker
+    points: 5
+    node: lab-cp
+    expected: "2 Pods on port 8000, picker:9002, accepted"
+    run: |
+      pool=$(kubectl get inferencepools.inference.networking.k8s.io llama -n ai -o json 2>/dev/null) || { echo 'no InferencePool llama in ai'; exit 1; }
+      labels=$(jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")' <<< "$pool")
+      pods=$(kubectl get pods -n ai -l "$labels" -o json | jq '[.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .metadata.name | select(startswith("llama-"))] | length')
+      found="$pods Pods on port $(jq -r '[.spec.targetPorts[].number] | join(" ")' <<< "$pool"), $(jq -r '"\(.spec.endpointPickerRef.name // "no picker"):\(.spec.endpointPickerRef.port.number // "")"' <<< "$pool"), $(jq -r 'if any(.status.parents[]?.conditions[]?; .type == "Accepted" and .status == "True") and all(.status.parents[]?.conditions[]?; .status == "True") then "accepted" else "not accepted" end' <<< "$pool")"
+      echo "$found"
+      [ "$found" = '2 Pods on port 8000, picker:9002, accepted' ]
+  - name: The Gateway sends the requests to the pool
+    points: 5
+    node: lab-cp
+    expected: "route to InferencePool llama, /v1/completions: 200 from llama, other paths: 404"
+    run: |
+      to=$(kubectl get httproute llama -n ai -o json 2>/dev/null | jq -r '[.spec.rules[].backendRefs[]? | "\(.kind // "Service") \(.name)"] | unique | join(" and ")')
+      ip=$(kubectl get service models-istio -n ai -o jsonpath='{.spec.clusterIP}')
+      out=$(curl -s -m 10 -w '\n%{http_code}' "http://$ip/v1/completions" -H 'Content-Type: application/json' -d '{"model": "llama", "prompt": "Hello", "max_tokens": 8}')
+      model=$(head -1 <<< "$out" | jq -r 'select(.choices) | .model' 2>/dev/null)
+      other=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://$ip/health")
+      found="route to ${to:-nothing}, /v1/completions: $(tail -1 <<< "$out") from ${model:-no model}, other paths: $other"
+      echo "$found"
+      [ "$found" = 'route to InferencePool llama, /v1/completions: 200 from llama, other paths: 404' ]

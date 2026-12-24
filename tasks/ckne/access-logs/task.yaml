@@ -1,0 +1,72 @@
+title: Write only the failed requests to the logs
+domain: Observability
+minutes: 6
+lab: cluster
+topics: [traffic-logs]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  In the namespace `shop`, the application `web` asks `api` for five different
+  paths, all the time. One of them fails, but `api` writes no logs.
+
+  The namespace is in the mesh of Istio, and the proxies write no access logs
+  either. A line for each request would be too much, so you want only the
+  requests that fail.
+
+  Create a Telemetry called `errors` in `shop`, with the provider `envoy`, which
+  Istio always has. Then find the path that fails.
+
+  ## Requirements
+
+  - The proxies of all the Pods in `shop` write a line for each request with the code `500` or higher
+  - They write nothing about the other requests
+  - `/opt/path.txt` on `lab-cp` has the path that fails, such as `/v1/something`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Only the failed requests are in the logs
+    points: 6
+    node: lab-cp
+    expected: "request with 500: in the log of api and of web, request with 200: not in the logs"
+    run: |
+      ip=$(kubectl get service api -n shop -o jsonpath='{.spec.clusterIP}')
+      bad=$(kubectl get configmap api -n shop -o json | jq -r '.data["default.conf"]' | grep -oE '/v1/[a-z]+' | head -1)
+      id=$RANDOM$RANDOM
+      for p in / "$bad"; do
+        curl -s -m 4 -o /dev/null "http://$ip$p?node-$id"
+        kubectl exec -n shop deploy/web -c nginx -- curl -s -m 4 -o /dev/null "http://api$p?pod-$id" 2>/dev/null
+      done
+      sleep 5
+      a=$(kubectl logs -n shop deploy/api -c istio-proxy --since=30s | grep "$id") w=$(kubectl logs -n shop deploy/web -c istio-proxy --since=30s | grep "$id")
+      in=''
+      if [ "$(grep -c "$bad?" <<< "$a")" = 2 ]; then in='api'; fi
+      if [ "$(grep -c "$bad?" <<< "$w")" = 1 ]; then in="$in${in:+ and of }web"; fi
+      if printf '%s\n%s\n' "$a" "$w" | grep -q ' /?'; then ok='in the logs'; else ok='not in the logs'; fi
+      found="request with 500: ${in:+in the log of }${in:-not in the logs}, request with 200: $ok"
+      echo "$found"
+      [ "$found" = 'request with 500: in the log of api and of web, request with 200: not in the logs' ]
+  - name: The path is right
+    points: 4
+    node: lab-cp
+    expected: "the path that fails"
+    run: |
+      [ -f /opt/path.txt ] || { echo 'no file /opt/path.txt'; exit 1; }
+      right=$(kubectl get configmap api -n shop -o json | jq -r '.data["default.conf"]' | grep -oE '/v1/[a-z]+' | head -1)
+      found=$(tr -d '[:space:]' < /opt/path.txt)
+      if [ -n "$right" ] && [ "$found" = "$right" ]; then echo 'the path that fails'; else echo "another answer: ${found:-empty}"; exit 1; fi

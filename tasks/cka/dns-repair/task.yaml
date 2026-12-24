@@ -3,6 +3,10 @@ domain: Services and Networking
 minutes: 10
 lab: cluster
 topics: [name-resolution, network-problems]
+also:
+  ckne:
+    domain: Service Networking and DNS
+    topics: [dns-for-services, service-traffic-problems]
 
 statement: |
   ## Node

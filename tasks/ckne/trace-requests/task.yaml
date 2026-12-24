@@ -1,0 +1,70 @@
+title: Find a slow service with traces
+domain: Observability
+minutes: 7
+lab: cluster
+topics: [network-tracing]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  In the namespace `shop`, the service `web` asks three others for each request:
+  `prices`, `stock` and `reviews`. One of them is slow, and you want to know
+  which.
+
+  The namespace is in the mesh of Istio, but the proxies send no traces. Jaeger
+  runs in the namespace `tracing`, and the configuration of Istio already has it
+  as a provider, with the name `jaeger`.
+
+  Create a Telemetry called `tracing` in `shop`, and then find the slow service.
+
+  ## Requirements
+
+  - Every request in `shop` makes a trace, and not only some of them
+  - The traces are in Jaeger, with the four services
+  - `/opt/slow.txt` on `lab-cp` has the name of the slow service
+
+  To make a request, and to see the last traces of Jaeger as text:
+
+  ```bash
+  curl http://$(kubectl get service web -n shop -o jsonpath='{.spec.clusterIP}'):8080
+  traces
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Every request makes a trace
+    points: 6
+    node: lab-cp
+    expected: "4 requests, 4 traces, with prices.shop reviews.shop stock.shop web.shop"
+    run: |
+      ip=$(kubectl get service web -n shop -o jsonpath='{.spec.clusterIP}')
+      path=check-$RANDOM$RANDOM
+      for _ in 1 2 3 4; do curl -s -m 5 -o /dev/null "http://$ip:8080/$path" & done; wait; sleep 7
+      spans=$(curl -s -m 5 -G http://10.110.0.11:30686/api/v3/traces --data-urlencode query.service_name=web.shop --data-urlencode "query.start_time_min=$(date -u -d '-1 min' +%FT%TZ)" --data-urlencode "query.start_time_max=$(date -u -d '+1 min' +%FT%TZ)" --data-urlencode query.num_traces=100 | jq -c --arg p "/$path" '[.result.resourceSpans[]? | (.resource.attributes[] | select(.key == "service.name") | .value.stringValue) as $s | .scopeSpans[].spans[] | select(any(.attributes[]; .key == "http.url" and (.value.stringValue | endswith($p)))) | {s: $s, t: .traceId}]' 2>/dev/null)
+      found="4 requests, $(jq '[.[].t] | unique | length' <<< "${spans:-[]}") traces, with $(jq -r '[.[].s] | unique | join(" ")' <<< "${spans:-[]}")"
+      echo "$found"
+      [ "$found" = '4 requests, 4 traces, with prices.shop reviews.shop stock.shop web.shop' ]
+  - name: The slow service is right
+    points: 4
+    node: lab-cp
+    expected: "the slow service"
+    run: |
+      [ -f /opt/slow.txt ] || { echo 'no file /opt/slow.txt'; exit 1; }
+      right=$(kubectl get deployments -n shop -o json | jq -r '.items[] | select(any(.spec.template.spec.containers[].env[]?; .name == "DELAY" and .value == "0.6")) | .metadata.name')
+      found=$(tr -d '[:space:]' < /opt/slow.txt); found=${found%.shop}
+      if [ -n "$right" ] && [ "$found" = "$right" ]; then echo 'the slow service'; else echo "another answer: ${found:-empty}"; exit 1; fi

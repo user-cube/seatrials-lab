@@ -3,6 +3,10 @@ domain: Services and Networking
 minutes: 8
 lab: cluster
 topics: [gateways-and-ingress]
+also:
+  ckne:
+    domain: Service Networking and DNS
+    topics: [gateway-api]
 
 statement: |
   ## Node
