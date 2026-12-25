@@ -75,6 +75,19 @@ An open lab has no task: you choose the nodes, and do what you want with them.
 
 - With `--empty` and more than one master, `open-lb` is also a clean machine: the load balancer is part of the work.
 
+### Save a moment, and go back to it
+
+Before something risky, such as an upgrade or an etcd restore, keep a copy of the lab:
+
+| Command | What it does |
+|---|---|
+| `seatrials open --save before-upgrade` | Copies the lab as it is now. It stops for a moment, and then runs again |
+| `seatrials open --restore before-upgrade` | Puts the copy in the place of your lab, as many times as you want |
+| `seatrials open --saves` | Prints your copies |
+| `seatrials open --delete-save before-upgrade` | Deletes a copy |
+
+A copy stays when you make another open lab or delete it. Each one uses disk space, which grows with what changes after it.
+
 ## Use kubectl from your computer
 
 This points `kubectl` to the lab, only in that terminal:
@@ -89,7 +102,7 @@ eval "$(seatrials env)"
 |---|---|
 | `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts the lab of the tasks again, and `seatrials open` the open lab |
 | `seatrials reset` | Replace the lab of the tasks with a clean one |
-| `seatrials delete` | Delete every VM of the tool, also the ones of the open lab. Your best results stay |
+| `seatrials delete` | Delete every VM of the tool, also the open lab and its copies. Your best results stay |
 
 ## Files and settings
 

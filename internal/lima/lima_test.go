@@ -19,6 +19,25 @@ echo 'failed to stop usernet "user-v2"' >&2
 exit 1
 `
 
+func TestStopWritesTheDiskFirst(t *testing.T) {
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	script := "#!/bin/sh\necho \"$*\" >> " + calls + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "limactl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := (Client{Home: t.TempDir()}).Stop(t.Context(), "vm"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "shell --workdir / vm sync\nstop vm\n"; string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestTheSharedNetworkIsAlreadyGone(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "limactl"), []byte(fake), 0o755); err != nil {

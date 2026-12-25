@@ -194,25 +194,36 @@ func (l *Lab) OpenAgain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	start, again := of(stepStart, st.Open), of(stepAgain, st.Open)
-	again.Title = stepOpenWait.Title
-	steps = append(steps, start)
-	if !st.Open.Empty {
-		steps = append(steps, again)
-	}
-	if err := l.plan(steps...); err != nil {
+	start := l.openStartSteps(st.Open)
+	if err := l.plan(slices.Concat(steps, start)...); err != nil {
 		return err
 	}
 	if err := stop(); err != nil {
 		return err
 	}
-	l.begin(start.ID)
+	return l.openStart(ctx, st.Open, start)
+}
+
+// openStartSteps are the steps of openStart: the VMs, and then the cluster.
+func (l *Lab) openStartSteps(o *state.Open) []progress.Step {
+	start, again := of(stepStart, o), of(stepAgain, o)
+	again.Title = stepOpenWait.Title
+	if o.Empty {
+		return []progress.Step{start}
+	}
+	return []progress.Step{start, again}
+}
+
+// openStart starts the VMs of the open lab that are stopped, and waits for
+// what they had.
+func (l *Lab) openStart(ctx context.Context, o *state.Open, steps []progress.Step) error {
+	l.begin(steps[0].ID)
 	statuses, err := l.Lima.Statuses(ctx)
 	if err != nil {
 		return err
 	}
 	var stopped []string
-	for _, n := range OpenNodes(st.Open) {
+	for _, n := range OpenNodes(o) {
 		if statuses[n.Name] != "Running" {
 			stopped = append(stopped, n.Name)
 		}
@@ -223,11 +234,11 @@ func (l *Lab) OpenAgain(ctx context.Context) error {
 	if err := l.done(); err != nil {
 		return err
 	}
-	if !st.Open.Empty {
-		l.begin(again.ID)
+	if !o.Empty {
+		l.begin(steps[1].ID)
 		if len(stopped) > 0 {
 			// The user can have broken the cluster, so this does not fail.
-			if _, err := l.output(ctx, openFirst, returnScript, nil); err != nil {
+			if _, err := l.output(ctx, openFirst, returnScript, nil, "LIMIT=150", "PATIENCE=20"); err != nil {
 				return err
 			}
 		}

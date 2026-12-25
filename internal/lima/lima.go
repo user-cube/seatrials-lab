@@ -138,6 +138,11 @@ func (c Client) waitNetwork(ctx context.Context) {
 
 // Stop shuts a VM down.
 func (c Client) Stop(ctx context.Context, name string) error {
+	// Lima cuts the power of a VM that takes more than 30 seconds to stop. The
+	// writes that are not on the disk at that moment are lost, so write them now.
+	flush, cancel := context.WithTimeout(ctx, 10*time.Second)
+	_ = c.run(flush, "shell", "--workdir", "/", name, "sync")
+	cancel()
 	err := c.run(ctx, "stop", name)
 	if err == nil || ctx.Err() != nil {
 		return err
