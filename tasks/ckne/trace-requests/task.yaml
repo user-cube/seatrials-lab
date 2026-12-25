@@ -3,6 +3,10 @@ domain: Observability
 minutes: 7
 lab: cluster
 topics: [network-tracing]
+also:
+  cnpe:
+    domain: Observability and Operations
+    topics: [monitoring-and-tracing]
 
 statement: |
   ## Node

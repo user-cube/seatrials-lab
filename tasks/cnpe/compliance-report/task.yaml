@@ -1,0 +1,68 @@
+title: Report what does not follow a rule, and then enforce it
+domain: Security and Policy Enforcement
+minutes: 11
+lab: cluster
+topics: [policy-engines, audit-and-compliance]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The platform has a new rule: each container of a Deployment needs a memory limit.
+  Some applications of the namespace `shop` do not have it, and they must not stop.
+  Use Kyverno, which runs in the cluster, to find them first, and to refuse them
+  only at the end.
+
+  ## Requirements
+
+  - The ValidatingPolicy `memory-limits` looks at the Deployments of all the namespaces but `kube-system` and `kyverno`
+  - First, use it only to report. The file `/opt/not-compliant.txt` has the names of the Deployments of `shop` that do not follow the rule, one in each line. Kyverno looks at what exists every 30 seconds
+  - Give the limit `128Mi` to these Deployments, and wait until they run
+  - Then, change the policy, so that the cluster refuses a Deployment without the limit, with the message `Each container needs a memory limit`
+
+setup:
+  - nodes: [lab-cp]
+    script: kyverno.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The file has the Deployments that did not follow the rule
+    points: 3
+    node: lab-cp
+    expected: "2 correct, 0 wrong"
+    run: |
+      mark=$(sort /var/lib/lab-no-limit)
+      mine=$(tr -d ' \t\r' < /opt/not-compliant.txt 2>/dev/null | grep . | sort -u)
+      found="$(comm -12 <(echo "$mark") <(echo "$mine") | grep -c .) correct, $(comm -13 <(echo "$mark") <(echo "$mine") | grep -c .) wrong"
+      echo "$found"
+      [ "$found" = '2 correct, 0 wrong' ]
+  - name: Every application has the limit, and runs
+    points: 3
+    node: lab-cp
+    expected: "5 of 5 with 128Mi, 5 ready"
+    run: |
+      found=$(kubectl get deployments -n shop -o json | jq -r '"\([.items[] | select(all(.spec.template.spec.containers[]; .resources.limits.memory == "128Mi"))] | length) of \(.items | length) with 128Mi, \([.items[] | select(.status.readyReplicas == .spec.replicas and .status.updatedReplicas == .spec.replicas)] | length) ready"')
+      echo "$found"
+      [ "$found" = '5 of 5 with 128Mi, 5 ready' ]
+  - name: The cluster refuses a new one without the limit
+    points: 4
+    node: lab-cp
+    expected: "without a limit: Each container needs a memory limit, with a limit: accepted, in kube-system: accepted"
+    run: |
+      make() { printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"check","namespace":"%s"},"spec":{"selector":{"matchLabels":{"app":"check"}},"template":{"metadata":{"labels":{"app":"check"}},"spec":{"containers":[{"name":"a","image":"nginx:alpine","resources":{"limits":{%s}}}]}}}}' "$1" "$2" | kubectl create --dry-run=server -f - 2>&1; }
+      say() { if grep -q 'created (server dry run)' <<< "$1"; then echo accepted; elif grep -q 'Each container needs a memory limit' <<< "$1"; then echo 'Each container needs a memory limit'; else echo refused; fi; }
+      found="without a limit: $(say "$(make default)"), with a limit: $(say "$(make default '"memory":"64Mi"')"), in kube-system: $(say "$(make kube-system)")"
+      echo "$found"
+      [ "$found" = 'without a limit: Each container needs a memory limit, with a limit: accepted, in kube-system: accepted' ]

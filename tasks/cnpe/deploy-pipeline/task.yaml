@@ -1,0 +1,86 @@
+title: Connect three steps in a pipeline with Tekton
+domain: GitOps and Continuous Delivery
+minutes: 10
+lab: cluster
+topics: [delivery-pipelines]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `ci` has three Tasks of Tekton: `clone`, `test` and `deploy`. Today,
+  a person runs them by hand. Connect them in a Pipeline, and use it to deploy the
+  page of the Git repository `http://git.platform/shop.git`.
+
+  The Tasks share files in the workspace `source`. The PersistentVolumeClaim
+  `source` is for this. `deploy` changes the ConfigMap `page` of the namespace
+  `shop`. The program `tkn` is on `lab-cp`.
+
+  ## Requirements
+
+  - The Pipeline `release` in the namespace `ci` runs `clone`, `test` and `deploy`, in this order
+  - Its parameter `branch` says which branch to clone, and is `main` when nobody says it
+  - Run the Pipeline with the ServiceAccount `release`, for the branch `main`, until it works
+  - The ServiceAccount `release` can read and change only the ConfigMap `page` in the namespace `shop`, and nothing more there
+  - Run it also for the branch `broken`: the test must fail, and the page must stay the same
+  - Do not change the Tasks
+
+setup:
+  - nodes: [lab-cp]
+    script: git.sh
+  - nodes: [lab-cp]
+    script: tekton.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Pipeline runs the three Tasks in the right order
+    points: 3
+    node: lab-cp
+    expected: "clone, test after clone, deploy after test, branch: main"
+    run: |
+      found=$(kubectl get pipelines.tekton.dev release -n ci -o json 2>/dev/null | jq -r '
+        .spec.tasks as $t | def ref($n): [$t[] | select(.name == $n) | .taskRef.name][0];
+        def after($n): [$t[] | select(.taskRef.name == $n) | .runAfter[]? | ref(.)] | join("+");
+        "clone\(if after("clone") == "" then "" else " after " + after("clone") end), test after \(after("test")), deploy after \(after("deploy")), branch: \([.spec.params[]? | select(.name == "branch") | .default][0])"')
+      echo "${found:-no Pipeline release in ci}"
+      [ "$found" = 'clone, test after clone, deploy after test, branch: main' ]
+  - name: The Pipeline deployed the page of the branch main
+    points: 3
+    node: lab-cp
+    expected: "a run of main: Succeeded with release, the page: <h1>Winter sale</h1>"
+    run: |
+      state=$(kubectl get pipelineruns.tekton.dev -n ci -o json 2>/dev/null | jq -r '[.items[] | select(.spec.pipelineRef.name == "release" and ([.spec.params[]? | select(.name == "branch") | .value][0] // "main") == "main" and any(.status.conditions[]?; .type == "Succeeded" and .status == "True")) | .spec.taskRunTemplate.serviceAccountName] | if length == 0 then "none worked" else "Succeeded with \(last)" end')
+      found="a run of main: ${state:-none worked}, the page: $(kubectl get configmap page -n shop -o jsonpath='{.data.index\.html}')"
+      echo "$found"
+      [ "$found" = 'a run of main: Succeeded with release, the page: <h1>Winter sale</h1>' ]
+  - name: The test stopped the branch broken
+    points: 2
+    node: lab-cp
+    expected: "a run of broken: clone Succeeded, test Failed, deploy did not run"
+    run: |
+      name=$(kubectl get pipelineruns.tekton.dev -n ci -o json 2>/dev/null | jq -r '[.items[] | select(.spec.pipelineRef.name == "release" and any(.spec.params[]?; .name == "branch" and .value == "broken")) | .metadata.name] | last // empty')
+      if [ -z "$name" ]; then echo 'no run of broken'; exit 1; fi
+      found="a run of broken: $(kubectl get taskruns.tekton.dev -n ci -l "tekton.dev/pipelineRun=$name" -o json | jq -r '.items as $i | def s($n): [$i[] | select(.spec.taskRef.name == $n) | .status.conditions[]? | select(.type == "Succeeded") | if .status == "True" then "Succeeded" elif .status == "False" then "Failed" else "runs" end][0] // "did not run"; "clone \(s("clone")), test \(s("test")), deploy \(s("deploy"))"')"
+      echo "$found"
+      [ "$found" = 'a run of broken: clone Succeeded, test Failed, deploy did not run' ]
+  - name: The ServiceAccount can do only what is necessary
+    points: 2
+    node: lab-cp
+    expected: "page: get yes, update yes, another ConfigMap: no, secrets: no, page in default: no"
+    run: |
+      can() { kubectl auth can-i "$@" --as=system:serviceaccount:ci:release 2>/dev/null; }
+      found="page: get $(can get configmap/page -n shop), update $(can update configmap/page -n shop), another ConfigMap: $(can update configmap/other -n shop), secrets: $(can get secrets -n shop), page in default: $(can update configmap/page -n default)"
+      echo "$found"
+      [ "$found" = 'page: get yes, update yes, another ConfigMap: no, secrets: no, page in default: no' ]

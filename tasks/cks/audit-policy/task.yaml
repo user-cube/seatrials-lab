@@ -3,6 +3,10 @@ domain: Monitoring, Logging and Runtime Security
 minutes: 8
 lab: cluster
 topics: [audit-logs]
+also:
+  cnpe:
+    domain: Security and Policy Enforcement
+    topics: [audit-and-compliance]
 
 statement: |
   ## Node

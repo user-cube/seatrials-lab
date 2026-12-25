@@ -3,6 +3,10 @@ domain: Supply Chain Security
 minutes: 8
 lab: cluster
 topics: [supply-chain-and-sbom]
+also:
+  cnpe:
+    domain: Security and Policy Enforcement
+    topics: [audit-and-compliance]
 
 statement: |
   ## Node

@@ -7,6 +7,9 @@ also:
   ckad:
     domain: Application Environment, Configuration and Security
     topics: [custom-resources-and-operators]
+  cnpe:
+    domain: Platform APIs and Self-Service Capabilities
+    topics: [platform-operators]
 
 statement: |
   ## Node

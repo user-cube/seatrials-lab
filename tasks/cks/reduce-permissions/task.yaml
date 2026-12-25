@@ -3,6 +3,10 @@ domain: Cluster Hardening
 minutes: 8
 lab: cluster
 topics: [role-based-access-control, service-account-permissions]
+also:
+  cnpe:
+    domain: Security and Policy Enforcement
+    topics: [access-control]
 
 statement: |
   ## Node

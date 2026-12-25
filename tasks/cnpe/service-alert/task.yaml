@@ -1,0 +1,71 @@
+title: Measure two services and alert on their errors
+domain: Observability and Operations
+minutes: 10
+lab: cluster
+topics: [monitoring-and-tracing]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Services `orders` and `catalog` of the namespace `shop` have metrics in the
+  path `/metrics`, and nobody reads them. One of the two has many errors. Connect
+  them to Prometheus, and create an alert.
+
+  The Prometheus Operator runs in the namespace `monitoring`, with the Prometheus
+  `main`. On `lab-cp`, Prometheus is at `http://localhost:30090`. The metric is
+  `http_requests_total`, and its label `code` has the code of the answer.
+
+  ## Requirements
+
+  - Prometheus reads the metrics of the two Services, with only one ServiceMonitor, `shop`, in the namespace `shop`
+  - A PrometheusRule `shop` in the namespace `shop` has the alert `TooManyErrors`
+  - The alert is for each service with more than 5% of its answers with a code 5xx, in the last minute, for 30 seconds
+  - The alert has the label `severity: page`, and keeps the label `service` with the name of the Service
+  - Do not change the Prometheus `main` or the two applications
+
+setup:
+  - nodes: [lab-cp]
+    script: prometheus.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Prometheus reads the two services
+    points: 4
+    node: lab-cp
+    expected: "shop/shop: catalog up, orders up"
+    run: |
+      ask() { curl -s -m 5 -G http://localhost:30090/api/v1/query --data-urlencode "query=$1" | jq -r "$2" 2>/dev/null; }
+      found="$(kubectl get servicemonitors.monitoring.coreos.com shop -n shop -o json 2>/dev/null | jq -r '"\(.metadata.namespace)/\(.metadata.name)"' | grep . || echo 'no ServiceMonitor shop'): $(ask 'up{namespace="shop"} == 1' '[.data.result[].metric.service] | unique | map(. + " up") | join(", ") | if . == "" then "nothing" else . end')"
+      echo "$found"
+      [ "$found" = 'shop/shop: catalog up, orders up' ]
+  - name: The alert says which service has the errors
+    points: 4
+    node: lab-cp
+    expected: "TooManyErrors: only the service with errors, severity page"
+    run: |
+      ask() { curl -s -m 5 -G http://localhost:30090/api/v1/query --data-urlencode "query=$1" | jq -r "$2" 2>/dev/null; }
+      bad=$(kubectl get deployments -n shop -o json | jq -r '.items[] | select(any(.spec.template.spec.containers[0].env[]?; .name == "ERRORS" and .value == "0.2")) | .metadata.name')
+      found="TooManyErrors: $(ask 'ALERTS{alertname="TooManyErrors", alertstate="firing"}' "[.data.result[].metric | \"\\(if .service == \"$bad\" then \"only the service with errors\" else \"\\(.service)\" end), severity \\(.severity)\"] | unique | join(\" and \") | if . == \"\" then \"does not fire\" else . end")"
+      echo "$found"
+      [ "$found" = 'TooManyErrors: only the service with errors, severity page' ]
+  - name: The rule waits, and looks at the last minute
+    points: 2
+    node: lab-cp
+    expected: "for 30s, in 1m"
+    run: |
+      found=$(kubectl get prometheusrules.monitoring.coreos.com shop -n shop -o json 2>/dev/null | jq -r '[.spec.groups[].rules[] | select(.alert == "TooManyErrors") | "for \(.for // "0s"), in \([.expr | scan("\\[([0-9a-z]+)\\]")[0] | if . == "60s" then "1m" else . end] | unique | join(" "))"][0] // empty')
+      echo "${found:-no alert TooManyErrors in the PrometheusRule shop}"
+      [ "$found" = 'for 30s, in 1m' ]

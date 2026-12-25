@@ -1,0 +1,73 @@
+title: Refuse the applications that have no owner
+domain: Security and Policy Enforcement
+minutes: 10
+lab: cluster
+topics: [policy-engines]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  During an incident, nobody knew who owns an application. From now on, each
+  Deployment needs the label `owner`. OPA Gatekeeper runs in the cluster, without
+  any rule. Create the rule, and find the applications that do not follow it.
+
+  ## Requirements
+
+  - A ConstraintTemplate gives the new kind `RequiredLabels`. Its parameter `labels` is a list of names of labels
+  - The constraint `deployments-have-owner`, of that kind, refuses a Deployment without the label `owner`, in all the namespaces but `kube-system` and `gatekeeper-system`
+  - The message says which label is missing
+  - The kind works for other labels too: another constraint can ask for `team` with no change in the template
+  - The file `/opt/no-owner.txt` has the Deployments that exist and have no owner, one in each line, as `<namespace>/<name>`. Gatekeeper looks for them every 20 seconds
+  - Do not change the applications
+
+setup:
+  - nodes: [lab-cp]
+    script: gatekeeper.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Gatekeeper refuses a Deployment without an owner
+    points: 4
+    node: lab-cp
+    expected: "without owner: refused, the message has the label, with owner: accepted, in kube-system: accepted, a Pod: accepted"
+    run: |
+      make() { printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"check","namespace":"%s","labels":{%s}},"spec":{"selector":{"matchLabels":{"app":"check"}},"template":{"metadata":{"labels":{"app":"check"}},"spec":{"containers":[{"name":"a","image":"nginx:alpine"}]}}}}' "$1" "$2" | kubectl create --dry-run=server -f - 2>&1; }
+      say() { if grep -q 'created (server dry run)' <<< "$1"; then echo accepted; else echo refused; fi; }
+      no=$(make shop '"app":"check"'); if grep -q 'denied the request' <<< "$no" && grep -qw owner <<< "${no##*deployments-have-owner}"; then msg='has the label'; else msg='does not have the label'; fi
+      found="without owner: $(say "$no"), the message $msg, with owner: $(say "$(make shop '"owner":"blue"')"), in kube-system: $(say "$(make kube-system '"app":"check"')"), a Pod: $(say "$(kubectl run check -n shop --image=nginx:alpine --dry-run=server 2>&1)")"
+      echo "$found"
+      [ "$found" = 'without owner: refused, the message has the label, with owner: accepted, in kube-system: accepted, a Pod: accepted' ]
+  - name: The kind works for any label
+    points: 3
+    node: lab-cp
+    expected: "deployments-have-owner asks for owner, the names of the labels are not in the template"
+    run: |
+      asks=$(kubectl get requiredlabels.constraints.gatekeeper.sh deployments-have-owner -o json 2>/dev/null | jq -r '"\(.metadata.name) asks for \(.spec.parameters.labels | join(" "))"')
+      if [ -z "$asks" ]; then echo 'no constraint deployments-have-owner of the kind RequiredLabels'; exit 1; fi
+      if kubectl get constrainttemplates.templates.gatekeeper.sh requiredlabels -o json | jq -e '[.spec.targets[] | tostring | test("\"owner\"|\\\\\"owner|[.]owner")] | any' >/dev/null; then where='are in the template'; else where='are not in the template'; fi
+      found="$asks, the names of the labels $where"
+      echo "$found"
+      [ "$found" = 'deployments-have-owner asks for owner, the names of the labels are not in the template' ]
+  - name: The file has the Deployments without an owner
+    points: 3
+    node: lab-cp
+    expected: "2 correct, 0 wrong"
+    run: |
+      real=$(kubectl get deployments -A -o json | jq -r '.items[] | select(.metadata.namespace == "shop" or .metadata.namespace == "data") | select(.metadata.labels.owner == null) | "\(.metadata.namespace)/\(.metadata.name)"' | sort)
+      mine=$(tr -d ' \t\r' < /opt/no-owner.txt 2>/dev/null | grep . | sort -u)
+      found="$(comm -12 <(echo "$real") <(echo "$mine") | grep -c .) correct, $(comm -13 <(echo "$real") <(echo "$mine") | grep -c .) wrong"
+      echo "$found"
+      [ "$found" = '2 correct, 0 wrong' ]

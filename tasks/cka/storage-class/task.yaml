@@ -3,6 +3,10 @@ domain: Storage
 minutes: 6
 lab: cluster
 topics: [storage-classes]
+also:
+  cnpe:
+    domain: Platform Architecture and Infrastructure
+    topics: [platform-infrastructure]
 
 statement: |
   ## Node

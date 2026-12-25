@@ -1,0 +1,82 @@
+title: Calculate the DORA metrics of three teams
+domain: Observability and Operations
+minutes: 9
+lab: cluster
+topics: [delivery-metrics]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The platform counts the deployments of the teams `blue`, `green` and `red`.
+  Prometheus already has the numbers. Calculate the DORA metrics from them, so that
+  a dashboard can show them fast.
+
+  On `lab-cp`, Prometheus is at `http://localhost:30090`. The metrics are:
+
+  - `deployments_total`, with the labels `team` and `result`, which is `success` or `failure`
+  - `deployment_lead_time_seconds_sum` and `deployment_lead_time_seconds_count`, with the label `team`
+
+  The Prometheus takes the rules with the label `prometheus: main`.
+
+  ## Requirements
+
+  A PrometheusRule `delivery` in the namespace `delivery` records three metrics, each with only the label `team`, and calculated with the last 5 minutes:
+
+  - `team:deployments:rate5m`: the deployments for each second
+  - `team:change_fail:ratio_rate5m`: the part of the deployments that failed, from 0 to 1
+  - `team:change_lead_time_seconds:mean5m`: the mean lead time, in seconds
+
+  Then, write in the file `/opt/worst-team.txt` the name of the team with the highest change fail rate, and nothing more.
+
+setup:
+  - nodes: [lab-cp]
+    script: prometheus.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Prometheus records the three metrics for each team
+    points: 6
+    node: lab-cp
+    expected: "deployments: correct for 3 teams, change fail rate: correct for 3 teams, lead time: correct for 3 teams"
+    run: |
+      teams=$(kubectl get deployment exporter -n delivery -o json | jq -c '.spec.template.spec.containers[0].env[] | select(.name == "TEAMS") | .value | fromjson')
+      # rate() needs 5 minutes of data to reach the real number, so the check compares with the same query now.
+      now=$(curl -s -m 5 -G http://localhost:30090/api/v1/query --data-urlencode 'query=sum by (team) (rate(deployments_total[5m]))' | jq -c '[.data.result[] | {(.metric.team): (.value[1] | tonumber)}] | add // {}')
+      teams=$(jq -c --argjson now "$now" 'with_entries(.key as $k | .value[0] = ($now[$k] // 0))' <<< "$teams")
+      look() {
+        curl -s -m 5 -G http://localhost:30090/api/v1/query --data-urlencode "query=$1" | jq -r --argjson t "$teams" --argjson i "$2" '
+          if (.data.result | length) == 0 then "not recorded" else "correct for \([.data.result[] | select((.metric | del(.__name__) | keys) == ["team"]) | ($t[.metric.team][$i]) as $w | (.value[1] | tonumber) | select(. > $w * 0.9 and . < $w * 1.1)] | length) teams" end'
+      }
+      found="deployments: $(look team:deployments:rate5m 0), change fail rate: $(look team:change_fail:ratio_rate5m 1), lead time: $(look team:change_lead_time_seconds:mean5m 2)"
+      echo "$found"
+      [ "$found" = 'deployments: correct for 3 teams, change fail rate: correct for 3 teams, lead time: correct for 3 teams' ]
+  - name: The metrics use the last 5 minutes
+    points: 2
+    node: lab-cp
+    expected: "3 rules in delivery, in 5m"
+    run: |
+      found=$(kubectl get prometheusrules.monitoring.coreos.com delivery -n delivery -o json 2>/dev/null | jq -r '[.spec.groups[].rules[] | select(.record)] | "\(length) rules in delivery, in \([.[].expr | scan("\\[([0-9a-z]+)\\]")[0]] | unique | join(" "))"')
+      echo "${found:-no PrometheusRule delivery}"
+      [ "$found" = '3 rules in delivery, in 5m' ]
+  - name: The file has the team with the most failures
+    points: 2
+    node: lab-cp
+    expected: "the right team"
+    run: |
+      worst=$(kubectl get deployment exporter -n delivery -o json | jq -r '.spec.template.spec.containers[0].env[] | select(.name == "TEAMS") | .value | fromjson | to_entries | max_by(.value[1]) | .key')
+      if [ ! -s /opt/worst-team.txt ]; then found='no file'; elif [ "$(tr -d '[:space:]' < /opt/worst-team.txt)" = "$worst" ]; then found='the right team'; else found='another team'; fi
+      echo "$found"
+      [ "$found" = 'the right team' ]

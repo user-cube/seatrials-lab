@@ -1,0 +1,87 @@
+title: Find the application that wastes the most memory
+domain: Platform Architecture and Infrastructure
+minutes: 7
+lab: cluster
+topics: [cost-management]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The platform pays for the memory that the applications request, also when they do
+  not use it. In the namespace `shop`, one of the three Deployments requests much
+  more memory than it uses.
+
+  OpenCost runs in the cluster, and `http://lab-cp:30093` answers from `lab-cp`. The
+  path `/allocation?window=1h&aggregate=controller` gives, for each Deployment, what
+  it requests, what it uses and what it costs. OpenCost has just started, so its
+  first numbers take about 2 minutes.
+
+  ## Requirements
+
+  - The file `/opt/most-idle.txt` on `lab-cp` has only the name of this Deployment
+  - This Deployment requests between 1 and 3 times the memory that it uses
+  - Its requests of CPU, its limits and the other Deployments stay as they are
+  - Its Pod runs
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The file has the Deployment that wastes the most
+    points: 4
+    node: lab-cp
+    expected: "the file has the name of the right Deployment"
+    run: |
+      name=$(tr -d '[:space:]' < /opt/most-idle.txt 2>/dev/null)
+      if [ -z "$name" ]; then found='no name in the file'
+      elif [ "$name" = "$(cat /var/lib/lab-idle)" ]; then found='the file has the name of the right Deployment'
+      else found="the file has another name: $name"; fi
+      echo "$found"
+      [ "$found" = 'the file has the name of the right Deployment' ]
+  - name: It requests what it needs
+    points: 4
+    node: lab-cp
+    expected: "1 Pod runs, and it requests between 1 and 3 times what it uses"
+    run: |
+      name=$(cat /var/lib/lab-idle)
+      pod=$(kubectl get pods -n shop -l "app=$name" -o json | jq -c '[.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running" and .status.containerStatuses[0].ready)]')
+      count=$(jq length <<< "$pod")
+      ask=$(jq -r '.[0].spec.containers[0].resources.requests.memory // "0"' <<< "$pod" | sed 's/Mi$/M/; s/Gi$/G/; s/Ki$/K/; s/m$//' | numfmt --from=iec)
+      node=$(jq -r '.[0].spec.nodeName' <<< "$pod"); uid=$(jq -r '.[0].metadata.uid' <<< "$pod")
+      for _ in 1 2 3 4 5; do
+        use=$(kubectl get --raw "/api/v1/nodes/$node/proxy/stats/summary" 2>/dev/null | jq -r --arg uid "$uid" '[.pods[] | select(.podRef.uid == $uid) | .containers[0].memory.workingSetBytes // 0][0] // 0')
+        [ "${use:-0}" -gt 20000000 ] && break; sleep 4
+      done
+      if [ "${use:-0}" -eq 0 ]; then how='its use is not known yet'
+      elif [ "$ask" -lt "$use" ]; then how='it requests less than it uses'
+      elif [ "$ask" -gt $((use * 3)) ]; then how='it requests more than 3 times what it uses'
+      else how='it requests between 1 and 3 times what it uses'; fi
+      found="$count Pod runs, and $how"
+      echo "$found"
+      [ "$found" = '1 Pod runs, and it requests between 1 and 3 times what it uses' ]
+  - name: Only this request changed
+    points: 2
+    node: lab-cp
+    expected: "one Deployment changed, and only its memory request"
+    run: |
+      state() { kubectl get deployments -n shop -o json | jq -cS '[.items[] | {name: .metadata.name, replicas: .spec.replicas, spec: .spec.template.spec | del(.containers[0].resources.requests.memory)}]'; }
+      others() { kubectl get deployments -n shop -o json | jq -cS --arg name "$(cat /var/lib/lab-idle)" '[.items[] | select(.metadata.name != $name) | .spec.template.spec.containers[0].resources.requests.memory]'; }
+      now=$(kubectl get deployment "$(cat /var/lib/lab-idle)" -n shop -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')
+      if [ "$now" = 700Mi ]; then found='nothing changed'
+      elif [ "$(state)" = "$(cat /var/lib/lab-state)" ] && [ "$(others)" = '["64Mi","64Mi"]' ]; then found='one Deployment changed, and only its memory request'
+      else found='something else changed too'; fi
+      echo "$found"
+      [ "$found" = 'one Deployment changed, and only its memory request' ]

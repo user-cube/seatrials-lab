@@ -1,0 +1,65 @@
+title: Repair an operator that does nothing
+domain: Platform APIs and Self-Service Capabilities
+minutes: 9
+lab: cluster
+topics: [platform-operators, platform-incidents]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The teams create objects `Website`, and an operator makes a Deployment for each
+  one. Since yesterday, nothing happens in the namespace `shop`. The operator is the
+  Deployment `website-operator` of the namespace `operators`, and its Pod is
+  `Running`. Find what is wrong, and repair it.
+
+  ## Requirements
+
+  - The operator works for the objects `Website` of the namespace `shop`: each one has its Deployment, and the phase `Running`
+  - The operator finishes the deletion of the Website `old-sale`. Do not remove its finalizer by hand
+  - The operator has only the permissions that it needs, and only in the namespace `shop`
+  - Do not change the program of the operator, which is in a ConfigMap, or the objects `Website`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Each Website has its Deployment
+    points: 4
+    node: lab-cp
+    expected: "blog: Running, 1 ready, home: Running, 2 ready"
+    run: |
+      show() { echo "$1: $(kubectl get website "$1" -n shop -o jsonpath='{.status.phase}' 2>/dev/null | grep . || echo 'no phase'), $(kubectl get deployment "$1" -n shop -o json 2>/dev/null | jq -n '[inputs][0].status.readyReplicas // 0') ready"; }
+      found="$(show blog), $(show home)"
+      echo "$found"
+      [ "$found" = 'blog: Running, 1 ready, home: Running, 2 ready' ]
+  - name: The operator deleted old-sale
+    points: 3
+    node: lab-cp
+    expected: "the Website: gone, the Deployment: gone"
+    run: |
+      gone() { if kubectl get "$1" old-sale -n shop >/dev/null 2>&1; then echo 'still there'; else echo gone; fi; }
+      found="the Website: $(gone website), the Deployment: $(gone deployment)"
+      echo "$found"
+      [ "$found" = 'the Website: gone, the Deployment: gone' ]
+  - name: The operator has only the permissions that it needs
+    points: 3
+    node: lab-cp
+    expected: "deployments in shop: create yes, patch yes, delete yes, secrets in shop: no, deployments in default: no"
+    run: |
+      can() { kubectl auth can-i "$@" --as=system:serviceaccount:operators:website-operator 2>/dev/null; }
+      found="deployments in shop: create $(can create deployments -n shop), patch $(can patch deployments -n shop), delete $(can delete deployments -n shop), secrets in shop: $(can get secrets -n shop), deployments in default: $(can create deployments -n default)"
+      echo "$found"
+      [ "$found" = 'deployments in shop: create yes, patch yes, delete yes, secrets in shop: no, deployments in default: no' ]

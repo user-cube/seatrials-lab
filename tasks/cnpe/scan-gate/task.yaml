@@ -1,0 +1,75 @@
+title: Scan each image before the pipeline deploys it
+domain: Security and Policy Enforcement
+minutes: 12
+lab: cluster
+topics: [pipeline-security, audit-and-compliance]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Pipeline `release` of Tekton, in the namespace `ci`, puts any image in the
+  Deployment `web` of the namespace `shop`. Add a step that looks at the image
+  first, with Trivy.
+
+  A run of the Pipeline has the parameter `image` and the workspace `reports`, which
+  is the PersistentVolumeClaim `reports`. Use the ServiceAccount `release`. The
+  program `tkn` is on `lab-cp`.
+
+  ## Requirements
+
+  - A Task `scan` in the namespace `ci` uses the image `aquasec/trivy:0.77.0`, and fails when the image has a vulnerability of the severity `CRITICAL`
+  - The Task also writes the SBOM of the image, in the format CycloneDX, in the file `sbom.json` of the workspace `reports`
+  - The Pipeline runs `scan`, and then the Task `deploy`, which does not run when the scan fails. Do not change the Task `deploy`
+  - Run the Pipeline for the image `alpine:3.15.0`, which has critical vulnerabilities, and then for `alpine:3.23`, which goes to the Deployment
+
+  The containers of Trivy have little memory. Do not run the two at the same time.
+
+setup:
+  - nodes: [lab-cp]
+    script: tekton.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The scan stopped the image with vulnerabilities
+    points: 4
+    node: lab-cp
+    expected: "alpine:3.15.0: scan Failed, deploy did not run"
+    run: |
+      name=$(kubectl get pipelineruns.tekton.dev -n ci -o json | jq -r '[.items[] | select(.spec.pipelineRef.name == "release" and any(.spec.params[]?; .name == "image" and .value == "alpine:3.15.0"))] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty')
+      if [ -z "$name" ]; then echo 'no run for alpine:3.15.0'; exit 1; fi
+      found="alpine:3.15.0: $(kubectl get taskruns.tekton.dev -n ci -l "tekton.dev/pipelineRun=$name" -o json | jq -r '.items as $i | def s($n): [$i[] | select(.spec.taskRef.name == $n) | .status.conditions[]? | select(.type == "Succeeded") | if .status == "True" then "Succeeded" elif .status == "False" then "Failed" else "runs" end][0] // "did not run"; "scan \(s("scan")), deploy \(s("deploy"))"')"
+      echo "$found"
+      [ "$found" = 'alpine:3.15.0: scan Failed, deploy did not run' ]
+  - name: The good image passed the scan and is in the Deployment
+    points: 3
+    node: lab-cp
+    expected: "alpine:3.23: scan Succeeded, deploy Succeeded, the Deployment uses alpine:3.23, 1 ready"
+    run: |
+      name=$(kubectl get pipelineruns.tekton.dev -n ci -o json | jq -r '[.items[] | select(.spec.pipelineRef.name == "release" and any(.spec.params[]?; .name == "image" and .value == "alpine:3.23"))] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty')
+      if [ -z "$name" ]; then echo 'no run for alpine:3.23'; exit 1; fi
+      found="alpine:3.23: $(kubectl get taskruns.tekton.dev -n ci -l "tekton.dev/pipelineRun=$name" -o json | jq -r '.items as $i | def s($n): [$i[] | select(.spec.taskRef.name == $n) | .status.conditions[]? | select(.type == "Succeeded") | if .status == "True" then "Succeeded" elif .status == "False" then "Failed" else "runs" end][0] // "did not run"; "scan \(s("scan")), deploy \(s("deploy"))"'), the Deployment uses $(kubectl get deployment web -n shop -o json | jq -r '"\(.spec.template.spec.containers[0].image), \(.status.readyReplicas // 0) ready"')"
+      echo "$found"
+      [ "$found" = 'alpine:3.23: scan Succeeded, deploy Succeeded, the Deployment uses alpine:3.23, 1 ready' ]
+  - name: The workspace has the SBOM of the last image
+    points: 3
+    node: lab-w1
+    expected: "sbom.json: CycloneDX of alpine:3.23, with the package musl"
+    run: |
+      file=/srv/ci/sbom.json
+      if [ ! -s $file ]; then echo 'no file sbom.json in the workspace'; exit 1; fi
+      found="sbom.json: $(jq -r '"\(.bomFormat) of \(.metadata.component.name), \(if any(.components[]?; .name == "musl") then "with" else "without" end) the package musl"' $file 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'sbom.json: CycloneDX of alpine:3.23, with the package musl' ]

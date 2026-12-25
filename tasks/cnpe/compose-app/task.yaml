@@ -1,0 +1,76 @@
+title: Give the teams an application with one object
+domain: Platform APIs and Self-Service Capabilities
+minutes: 14
+lab: cluster
+topics: [self-service-provisioning]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Crossplane has a new type for the teams, `WebApp`, in the group
+  `platform.example.com`. Its fields are `spec.image` and `spec.size`, which is
+  `small` or `large`. Nothing happens when a team creates one, because there is no
+  Composition. Write it, and then create two applications.
+
+  Crossplane has the functions `patch-and-transform` and `auto-ready`. The second
+  one, as the last step, makes a WebApp `Ready` when all of its resources are.
+
+  ## Requirements
+
+  - A Composition creates a Deployment and a Service for each WebApp, in the same namespace and with the name of the WebApp
+  - The Pods use the image of the WebApp. `small` gives 1 replica, and `large` gives 3
+  - The Service has the port 80, and sends the requests to the Pods of that WebApp, and to no others
+  - The field `status.address` of the WebApp has the cluster IP of its Service
+  - The WebApp `cart` of the namespace `shop` has the image `nginx:alpine` and the size `small`, and `catalog` has the same image and the size `large`. The two are `Ready`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The two applications are ready
+    points: 4
+    node: lab-cp
+    expected: "cart: small, Synced True, Ready True, catalog: large, Synced True, Ready True"
+    run: |
+      show() { kubectl get webapps.platform.example.com "$1" -n shop -o json 2>/dev/null | jq -rn --arg n "$1" '[inputs][0] | if . == null then "\($n): does not exist" else . as $o | def c($t): [$o.status.conditions[]? | select(.type == $t) | .status][0] // "Unknown"; "\($n): \(.spec.size), Synced \(c("Synced")), Ready \(c("Ready"))" end'; }
+      found="$(show cart), $(show catalog)"
+      echo "$found"
+      [ "$found" = 'cart: small, Synced True, Ready True, catalog: large, Synced True, Ready True' ]
+  - name: The size decides the number of replicas
+    points: 3
+    node: lab-cp
+    expected: "cart: 1 ready, nginx:alpine, of the WebApp cart, catalog: 3 ready, nginx:alpine, of the WebApp catalog"
+    run: |
+      show() { kubectl get deployment "$1" -n shop -o json 2>/dev/null | jq -rn --arg n "$1" '[inputs][0] | if . == null then "\($n): no Deployment" else "\($n): \(.status.readyReplicas // 0) ready, \(.spec.template.spec.containers[0].image), of the \([.metadata.ownerReferences[]? | "\(.kind) \(.name)"] | join(" "))" end'; }
+      found="$(show cart), $(show catalog)"
+      echo "$found"
+      [ "$found" = 'cart: 1 ready, nginx:alpine, of the WebApp cart, catalog: 3 ready, nginx:alpine, of the WebApp catalog' ]
+  - name: Each Service answers, and the WebApp shows its address
+    points: 3
+    node: lab-cp
+    expected: "cart: 200, 1 Pod, address correct, catalog: 200, 3 Pods, address correct"
+    run: |
+      show() {
+        ip=$(kubectl get service "$1" -n shop -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+        if [ -z "$ip" ]; then echo "$1: no Service"; return; fi
+        pods=$(kubectl get endpointslices -n shop -l "kubernetes.io/service-name=$1" -o json | jq '[.items[].endpoints[]? | select(.conditions.ready)] | length')
+        address=$(kubectl get webapps.platform.example.com "$1" -n shop -o jsonpath='{.status.address}' 2>/dev/null)
+        [ "$address" = "$ip" ] && address=correct || address=missing
+        echo "$1: $(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$ip/"), $pods Pod$([ "$pods" = 1 ] || echo s), address $address"
+      }
+      found="$(show cart), $(show catalog)"
+      echo "$found"
+      [ "$found" = 'cart: 200, 1 Pod, address correct, catalog: 200, 3 Pods, address correct' ]

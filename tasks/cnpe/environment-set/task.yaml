@@ -1,0 +1,75 @@
+title: Create an Application for each environment
+domain: GitOps and Continuous Delivery
+minutes: 8
+lab: cluster
+topics: [gitops-workflows]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Git repository `http://git.platform/shop.git` has a folder for each
+  environment: `environments/dev`, `environments/staging` and
+  `environments/production`. Deploy all of them with only one object of Argo CD.
+
+  Argo CD runs in the namespace `argocd`, without its web page. You can clone the
+  repository on `lab-cp`, and push to it without a password.
+
+  ## Requirements
+
+  - An ApplicationSet `shop` in the namespace `argocd` creates an Application for each folder in `environments`
+  - The folder `dev` gives the Application `shop-dev`, which uses the namespace `shop-dev`, and so on. Argo CD creates the namespaces
+  - The Applications apply each commit alone
+  - The team wants a new environment: add the folder `environments/test`, with the same content as `dev`. A new folder in Git is enough to have its Application, with no change in the ApplicationSet
+
+setup:
+  - nodes: [lab-cp]
+    script: git.sh
+  - nodes: [lab-cp]
+    script: argocd.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The four environments run
+    points: 5
+    node: lab-cp
+    expected: "dev: Synced Healthy 1, production: Synced Healthy 2, staging: Synced Healthy 1, test: Synced Healthy 1"
+    run: |
+      apps=$(kubectl get applications.argoproj.io -n argocd -o json 2>/dev/null)
+      found=
+      for e in dev production staging test; do
+        state=$(jq -r --arg e "$e" '[.items[] | select(.metadata.name == "shop-" + $e and .spec.destination.namespace == "shop-" + $e) | "\(.status.sync.status) \(.status.health.status)"][0] // "no Application"' <<< "$apps")
+        found+="${found:+, }$e: $state $(kubectl get deployment web -n "shop-$e" -o jsonpath='{.status.readyReplicas}' 2>/dev/null)"
+      done
+      echo "$found"
+      [ "$found" = 'dev: Synced Healthy 1, production: Synced Healthy 2, staging: Synced Healthy 1, test: Synced Healthy 1' ]
+  - name: The Applications come from the folders in Git
+    points: 3
+    node: lab-cp
+    expected: "4 Applications of the ApplicationSet shop, which reads the folders of Git"
+    run: |
+      count=$(kubectl get applications.argoproj.io -n argocd -o json 2>/dev/null | jq '[.items[] | select(any(.metadata.ownerReferences[]?; .kind == "ApplicationSet" and .name == "shop"))] | length')
+      if kubectl get applicationsets.argoproj.io shop -n argocd -o json 2>/dev/null | jq -e '[.. | objects | .git? // empty | .directories? // empty | .[] | select(.path | test("^environments/\\*$"))] | length > 0' >/dev/null; then how='reads the folders of Git'; else how='does not read the folders of Git'; fi
+      found="${count:-0} Applications of the ApplicationSet shop, which $how"
+      echo "$found"
+      [ "$found" = '4 Applications of the ApplicationSet shop, which reads the folders of Git' ]
+  - name: The Applications apply each commit alone
+    points: 2
+    node: lab-cp
+    expected: "4 of 4 with an automatic sync"
+    run: |
+      found=$(kubectl get applications.argoproj.io -n argocd -o json 2>/dev/null | jq -r '[.items[] | select(.metadata.name | startswith("shop-"))] | "\(map(select(.spec.syncPolicy.automated and .spec.syncPolicy.automated.enabled != false)) | length) of \(length) with an automatic sync"')
+      echo "$found"
+      [ "$found" = '4 of 4 with an automatic sync' ]

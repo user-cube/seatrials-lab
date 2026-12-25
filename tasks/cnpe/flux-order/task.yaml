@@ -1,0 +1,77 @@
+title: Deploy two folders in the right order with Flux
+domain: GitOps and Continuous Delivery
+minutes: 9
+lab: cluster
+topics: [gitops-workflows]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Git repository `http://git.platform/fleet.git` has two folders in the branch
+  `main`. `infrastructure` has a CustomResourceDefinition and a namespace, and
+  `apps` has the applications, which need them. Deploy the two with Flux.
+
+  Flux runs in the namespace `flux-system`, and the program `flux` is on `lab-cp`.
+  You can clone the repository, and push to it without a password.
+
+  ## Requirements
+
+  - A GitRepository `fleet` in the namespace `flux-system` reads the branch `main` every 30 seconds
+  - A Kustomization `infrastructure` and a Kustomization `apps`, in the same namespace, apply the two folders
+  - Flux applies `apps` only when everything of `infrastructure` is ready
+  - Flux deletes from the cluster what is no longer in Git
+  - Nobody uses the ConfigMap `old` of the namespace `shop` anymore: after Flux deployed the folders, take it out of Git, and see that Flux deletes it
+
+setup:
+  - nodes: [lab-cp]
+    script: git.sh
+  - nodes: [lab-cp]
+    script: flux.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Flux reads the repository
+    points: 2
+    node: lab-cp
+    expected: "http://git.platform/fleet.git, main, every 30s, Ready: True"
+    run: |
+      found=$(kubectl get gitrepositories.source.toolkit.fluxcd.io fleet -n flux-system -o json 2>/dev/null | jq -r '"\(.spec.url), \(.spec.ref.branch), every \(.spec.interval | if . == "0m30s" then "30s" else . end), Ready: \([.status.conditions[]? | select(.type == "Ready") | .status][0])"')
+      echo "${found:-no GitRepository fleet in flux-system}"
+      [ "$found" = 'http://git.platform/fleet.git, main, every 30s, Ready: True' ]
+  - name: The two folders are in the cluster, in the right order
+    points: 5
+    node: lab-cp
+    expected: "infrastructure: Ready True and waits, apps: Ready True after infrastructure, web: 2 ready, Page: Welcome"
+    run: |
+      ks=$(kubectl get kustomizations.kustomize.toolkit.fluxcd.io -n flux-system -o json 2>/dev/null)
+      ready() { jq -r --arg n "$1" '[.items[] | select(.metadata.name == $n and .spec.sourceRef.name == "fleet") | .status.conditions[]? | select(.type == "Ready") | .status][0] // "no"' <<< "$ks"; }
+      waits=$(jq -r '[.items[] | select(.metadata.name == "infrastructure") | if .spec.wait == true or ((.spec.healthChecks // []) | length > 0) then "waits" else "does not wait" end][0] // "does not exist"' <<< "$ks")
+      after=$(jq -r '[.items[] | select(.metadata.name == "apps") | .spec.dependsOn[]?.name] | join(" ")' <<< "$ks")
+      found="infrastructure: Ready $(ready infrastructure) and $waits, apps: Ready $(ready apps) after ${after:-nothing}, web: $(kubectl get deployment web -n shop -o json 2>/dev/null | jq -n '[inputs][0].status.readyReplicas // 0') ready, Page: $(kubectl get pages.shop.example.com home -n shop -o jsonpath='{.spec.text}' 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'infrastructure: Ready True and waits, apps: Ready True after infrastructure, web: 2 ready, Page: Welcome' ]
+  - name: Flux deleted the ConfigMap that is no longer in Git
+    points: 3
+    node: lab-cp
+    expected: "prune: true true, old in Git: no, old in the cluster: no, the namespace: Active"
+    run: |
+      prune=$(kubectl get kustomizations.kustomize.toolkit.fluxcd.io infrastructure apps -n flux-system -o json 2>/dev/null | jq -r '[.items[].spec.prune | tostring] | join(" ")')
+      tmp=$(mktemp -d); git -C /srv/git/fleet.git archive main 2>/dev/null | tar -x -C "$tmp"
+      if find "$tmp" -name '*.yaml' -exec yq -N 'select(.kind == "ConfigMap" and .metadata.name == "old") | .kind' {} + | grep -q .; then git=yes; else git=no; fi
+      if kubectl get configmap old -n shop >/dev/null 2>&1; then cluster=yes; else cluster=no; fi
+      found="prune: $prune, old in Git: $git, old in the cluster: $cluster, the namespace: $(kubectl get namespace shop -o jsonpath='{.status.phase}' 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'prune: true true, old in Git: no, old in the cluster: no, the namespace: Active' ]
