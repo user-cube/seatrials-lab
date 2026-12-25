@@ -54,6 +54,7 @@ seatrials open
 
 - **Nodes:** 1, 3 or 5 masters, and up to 10 workers. With more than one master, there is a load balancer too.
 - **Cluster:** ready to use, or empty machines to create it yourself with `kubeadm`.
+- **Version:** Kubernetes 1.37, 1.36 or 1.35. Start with an older one to practice an upgrade.
 - **Tools:** the ones of an exam, such as Falco and Trivy for the CKS, or your own choice.
 
 You can also say it all in one command:

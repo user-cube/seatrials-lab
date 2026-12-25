@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -25,7 +26,7 @@ func openCmd() *cobra.Command {
 			"Without flags, it starts the open lab that you have, as you left it. If there is none, it asks what you want.\n\n" +
 			"Its VMs are not the ones of the tasks. A task stops them and does not delete them.\n\n" +
 			"With --save, it keeps a copy of the lab as it is now, and --restore goes back to it, as many times as you want.",
-		Example: "  seatrials open\n  seatrials open --masters 1 --workers 0\n  seatrials open --masters 3 --workers 2\n  seatrials open --empty\n  seatrials open --tools cks\n  seatrials open --tools falco,helm\n  seatrials open --save before-upgrade\n  seatrials open --restore before-upgrade",
+		Example: "  seatrials open\n  seatrials open --masters 1 --workers 0\n  seatrials open --masters 3 --workers 2\n  seatrials open --empty\n  seatrials open --tools cks\n  seatrials open --tools falco,helm\n  seatrials open --kubernetes 1.36\n  seatrials open --save before-upgrade\n  seatrials open --restore before-upgrade",
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		var err error
@@ -35,7 +36,12 @@ func openCmd() *cobra.Command {
 		if err := lab.ValidOpen(&want); err != nil {
 			return err
 		}
-		shaped := cmd.Flags().Changed("masters") || cmd.Flags().Changed("workers") || cmd.Flags().Changed("empty") || cmd.Flags().Changed("tools")
+		if !want.Empty {
+			if want.Version, err = lab.ParseVersion(want.Version); err != nil {
+				return err
+			}
+		}
+		shaped := cmd.Flags().Changed("masters") || cmd.Flags().Changed("workers") || cmd.Flags().Changed("empty") || cmd.Flags().Changed("tools") || cmd.Flags().Changed("kubernetes")
 		alone := 0
 		for _, used := range []bool{shaped || fresh, remove, list, cmd.Flags().Changed("save"), cmd.Flags().Changed("restore"), cmd.Flags().Changed("delete-save")} {
 			if used {
@@ -66,6 +72,10 @@ func openCmd() *cobra.Command {
 	cmd.Flags().IntVar(&want.Workers, "workers", 1, "number of workers, from 0 to 10")
 	cmd.Flags().BoolVar(&want.Empty, "empty", false, "clean machines, to create the cluster yourself")
 	cmd.Flags().StringVar(&want.Tools, "tools", "", "also install tools: the ones of an exam, such as cks, or a list of yours, such as falco,helm")
+	cmd.Flags().StringVar(&want.Version, "kubernetes", "", "version of Kubernetes: "+strings.Join(lab.Versions, ", ")+" (default "+lab.K8sMinor+")")
+	_ = cmd.RegisterFlagCompletionFunc("kubernetes", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return lab.Versions, cobra.ShellCompDirectiveNoFileComp
+	})
 	_ = cmd.RegisterFlagCompletionFunc("tools", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		var ids []string
 		for _, t := range lab.Toolsets {

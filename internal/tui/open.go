@@ -14,7 +14,7 @@ import (
 	"github.com/user-cube/seatrials-lab/internal/state"
 )
 
-// openModel is the form of the open lab: four lines, the tools when the user
+// openModel is the form of the open lab: five lines, the tools when the user
 // chooses their own, and what it all costs.
 type openModel struct {
 	open state.Open
@@ -31,6 +31,7 @@ const (
 	lineMasters = iota
 	lineWorkers
 	lineCluster
+	lineVersion
 	lineTools
 	lineOwn // the tools, in columns
 )
@@ -47,6 +48,7 @@ func toolChoices() []string {
 }
 
 func newOpenModel(first state.Open, host int) openModel {
+	first.Version = first.Minor()
 	m := openModel{open: first, host: host}
 	if first.Tools != "" {
 		m.set = len(lab.Toolsets) + 1
@@ -123,6 +125,16 @@ func (m *openModel) change(by int) {
 		m.open.Workers = min(lab.MaxWorkers, max(0, m.open.Workers+by))
 	case lineCluster:
 		m.open.Empty, m.open.Tools, m.set = !m.open.Empty, "", 0
+		m.open.Version = ""
+		if !m.open.Empty {
+			m.open.Version = lab.K8sMinor
+		}
+	case lineVersion:
+		if !m.open.Empty {
+			// The newest is the first, and the left goes to an older one.
+			i := slices.Index(lab.Versions, m.open.Version) - by
+			m.open.Version = lab.Versions[min(len(lab.Versions)-1, max(0, i))]
+		}
 	case lineTools:
 		// The tools need a cluster.
 		if m.open.Empty {
@@ -160,13 +172,13 @@ func (m *openModel) toggle(id string) {
 }
 
 func (m openModel) View() tea.View {
-	cluster, about := "ready to use", lab.ToolNames(m.open.Tools)
+	cluster, version, about := "ready to use", m.open.Version, lab.ToolNames(m.open.Tools)
 	if m.open.Empty {
-		cluster, about = "none, I create it", "They need a cluster."
+		cluster, version, about = "none, I create it", "none", "They need a cluster."
 	}
 	var b strings.Builder
 	b.WriteString("\n  " + bold.Render("Open lab") + faint.Render("  your own nodes, without a task") + "\n\n")
-	for i, row := range [][2]string{{"Masters", fmt.Sprint(m.open.Masters)}, {"Workers", fmt.Sprint(m.open.Workers)}, {"Cluster", cluster}, {"Tools", toolChoices()[m.set]}} {
+	for i, row := range [][2]string{{"Masters", fmt.Sprint(m.open.Masters)}, {"Workers", fmt.Sprint(m.open.Workers)}, {"Cluster", cluster}, {"Version", version}, {"Tools", toolChoices()[m.set]}} {
 		mark, value := "  ", "  "+row[1]
 		if i == m.line {
 			mark, value = cyan.Render("▌ "), cyan.Render("‹ ")+bold.Render(row[1])+cyan.Render(" ›")
@@ -251,6 +263,10 @@ func OpenReport(o *state.Open) string {
 	}
 	if o.Tools != "" {
 		b.WriteString("\n  With " + lab.ToolNames(o.Tools) + "\n")
+	}
+	// The user can have upgraded it, so this does not say what it has now.
+	if v := o.Minor(); v != "" && v != lab.K8sMinor {
+		b.WriteString("\n  Created with Kubernetes " + v + "\n")
 	}
 	b.WriteString("\n")
 	for _, row := range [][2]string{

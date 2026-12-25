@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -257,6 +258,58 @@ func TestParseTools(t *testing.T) {
 	for _, set := range Toolsets {
 		if got, err := ParseTools(set.Tools); err != nil || got != set.Tools {
 			t.Errorf("%v: %q is not in the order of Tools: %q, %v", set.Exams, set.Tools, got, err)
+		}
+	}
+}
+
+func TestOpenVersion(t *testing.T) {
+	l := newOpenTest(t)
+	from := func(node string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(l.Lima.Home, node, "clone"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(raw))[2]
+	}
+	older := Versions[1]
+	for _, c := range []struct{ version, base string }{{older, "base-node-" + older}, {"", "base-node"}, {K8sMinor, "base-node"}, {older, "base-node-" + older}} {
+		if err := l.OpenNew(t.Context(), &state.Open{Masters: 1, Workers: 1, Version: c.version}); err != nil {
+			t.Fatal(err)
+		}
+		if got := from("open-w1"); got != c.base {
+			t.Errorf("version %q comes from %s", c.version, got)
+		}
+	}
+	// Both bases stay, so another version does not install the first one again.
+	for _, v := range Versions[:2] {
+		if ready, err := l.nodeBaseReady(t.Context(), v); err != nil || !ready {
+			t.Errorf("the base of %s is not there: %v", v, err)
+		}
+	}
+	st, err := l.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Open.Version != older || st.Open.Same(&state.Open{Masters: 1, Workers: 1, Version: K8sMinor}) {
+		t.Errorf("got %+v", st.Open)
+	}
+	for file, text := range map[string]string{"README.md": "Kubernetes %s, %s or %s", "docs/guide.md": "takes %s, %s or %s"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := fmt.Sprintf(text, Versions[0], Versions[1], Versions[2]); !strings.Contains(string(raw), want) {
+			t.Errorf("%s does not say %q", file, want)
+		}
+	}
+	// An open lab from before the choice has no version.
+	if !(&state.Open{Masters: 1}).Same(&state.Open{Masters: 1, Version: "1.37"}) {
+		t.Error("an old open lab is not the same")
+	}
+	for text, want := range map[string]string{"": K8sMinor, "v" + older: older, older + ".1": "", "2": ""} {
+		if got, err := ParseVersion(text); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q is %q, %v", text, got, err)
 		}
 	}
 }
