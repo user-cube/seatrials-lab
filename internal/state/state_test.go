@@ -68,7 +68,7 @@ func TestKeepTheBestResult(t *testing.T) {
 	st.Keep(attempt(true, 5))
 	st.Keep(attempt(true, 7))
 	st.Keep(attempt(false, 1))
-	if b := st.Best["x"]; !b.Solved() || b.Seconds != 300 {
+	if b := st.Best["x"]; !b.Solved() || b.Seconds != 300 || b.At == nil {
 		t.Errorf("best result: %+v", b)
 	}
 }
