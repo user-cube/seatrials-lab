@@ -5,7 +5,7 @@ The nodes that run your Pods had the taint `maintenance=true:NoSchedule`. A Pod 
 1. The events name the taint:
 
 ```bash
-kubectl describe pods -n tidepool
+kubectl describe pods -n tidepool --show-events
 kubectl get nodes -o custom-columns='NAME:.metadata.name,TAINTS:.spec.taints[*].key'
 ```
 

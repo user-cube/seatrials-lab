@@ -1,0 +1,81 @@
+title: Install a storage driver and use it
+domain: Cluster Architecture, Installation and Configuration
+minutes: 12
+lab: cluster
+topics: [extension-interfaces, storage-classes, volumes-and-access-modes]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` runs an NFS server, and the cluster can not use it yet. The
+  Deployment `reports` in the namespace `web` has one Pod on each node. They
+  wait for a volume that both can write to.
+
+  Install the CSI driver for NFS, and give the Deployment its volume.
+
+  ## Requirements
+
+  - The CSI driver `nfs.csi.k8s.io` runs on both nodes
+  - A StorageClass called `shared` creates volumes with this driver, in the folder of the NFS server
+  - A PersistentVolumeClaim called `reports` in `web` asks for `1Gi` of the class `shared`, and Pods on different nodes can write to it
+  - The Deployment `reports` has 2 Pods ready. Do not change it
+
+  ## Good to know
+
+  | | |
+  |---|---|
+  | Helm chart | `csi-driver-nfs`, version `4.13.6` |
+  | Helm repository | `https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts` |
+  | NFS server | `10.110.0.11` |
+  | Folder | `/srv/nfs` |
+  | Parameters of the class | `server` and `share` |
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The driver runs on both nodes
+    points: 3
+    node: lab-cp
+    expected: nfs.csi.k8s.io on 2 of 2 nodes
+    run: |
+      s=$(kubectl get csinodes -o jsonpath='{range .items[*]}{.spec.drivers[*].name}{"\n"}{end}') || exit 1
+      n=$(grep -cw nfs.csi.k8s.io <<< "$s")
+      echo "nfs.csi.k8s.io on $n of 2 nodes"
+      [ "$n" = 2 ]
+  - name: The class shared creates the volume of the claim
+    points: 3
+    node: lab-cp
+    expected: Bound, class shared, ReadWriteMany, driver nfs.csi.k8s.io
+    run: |
+      s=$(kubectl get pvc reports -n web -o jsonpath='{.status.phase}, class {.spec.storageClassName}, {.spec.accessModes[0]}' 2>/dev/null) || { echo 'there is no claim'; exit 1; }
+      volume=$(kubectl get pvc reports -n web -o jsonpath='{.spec.volumeName}')
+      driver=$(kubectl get pv "$volume" -o jsonpath='{.spec.csi.driver}' 2>/dev/null)
+      echo "$s, driver ${driver:-none}"
+      [ "$s, driver $driver" = 'Bound, class shared, ReadWriteMany, driver nfs.csi.k8s.io' ]
+  - name: The two Pods of reports share their files
+    points: 4
+    node: lab-cp
+    expected: 2 Pods ready, and the second one sees the file of the first
+    run: |
+      mapfile -t pods < <(kubectl get pods -n web -l app=reports --field-selector=status.phase=Running -o name)
+      echo "${#pods[@]} of 2 Pods running"
+      [ "${#pods[@]}" = 2 ] || exit 1
+      word=check-$RANDOM
+      kubectl exec -n web "${pods[0]}" -- sh -c "echo $word > /usr/share/nginx/html/.check" || exit 1
+      seen=$(kubectl exec -n web "${pods[1]}" -- cat /usr/share/nginx/html/.check)
+      kubectl exec -n web "${pods[0]}" -- rm /usr/share/nginx/html/.check
+      if [ "$seen" = "$word" ]; then echo '2 Pods ready, and the second one sees the file of the first'; else echo 'the second Pod does not see the file of the first'; exit 1; fi

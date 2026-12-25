@@ -1,0 +1,80 @@
+title: Repair a node that evicts its Pods
+domain: Troubleshooting
+minutes: 10
+lab: cluster
+topics: [node-problems, resource-usage]
+
+statement: |
+  ## Nodes
+
+  `kubectl` works on `lab-cp`, also as `k`:
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  You can also work on `lab-w1`. You can use `sudo` without a password:
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  The Deployment `web` in the namespace `shop` has no Pods ready. `lab-w1` is
+  `Ready`, but it evicts its Pods, and the new ones stay `Pending`. The node
+  has enough free memory.
+
+  Find the cause and repair it.
+
+  ## Requirements
+
+  - `lab-w1` no longer reports `MemoryPressure`, and accepts Pods
+  - The Deployment `web` has 2 Pods ready, without changes to the Deployment
+  - The kubelet still evicts Pods when the node really runs out of memory: at some point between `50Mi` and `500Mi` of free memory
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: break.sh
+  - nodes: [lab-cp]
+    script: wait.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The node lab-w1 has no memory pressure
+    points: 3
+    node: lab-cp
+    expected: MemoryPressure=False
+    run: |
+      s=$(kubectl get node lab-w1 -o jsonpath='{.status.conditions[?(@.type=="MemoryPressure")].status}') || exit 1
+      echo "MemoryPressure=$s"
+      [ "$s" = False ]
+  - name: The Deployment web has 2 Pods ready
+    points: 3
+    node: lab-cp
+    expected: 2 of 2 Pods ready, Deployment unchanged
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      if [ "$(kubectl get deployment web -n shop -o jsonpath='{.metadata.generation}')" = 1 ]; then same=unchanged; else same=changed; fi
+      echo "${ready:-0} of 2 Pods ready, Deployment $same"
+      [ "$ready $same" = '2 unchanged' ]
+  - name: The kubelet still protects the memory of the node
+    points: 2
+    node: lab-cp
+    expected: evicts below a limit from 50Mi to 500Mi
+    run: |
+      s=$(kubectl get --raw /api/v1/nodes/lab-w1/proxy/configz | python3 -c 'import json, sys; print(json.load(sys.stdin)["kubeletconfig"].get("evictionHard", {}).get("memory.available", "none"))') || exit 1
+      if [ "$s" = none ]; then echo 'never evicts'; exit 1; fi
+      echo "evicts below $s"
+      if [[ $s == *% ]]; then
+        total=$(kubectl get node lab-w1 -o jsonpath='{.status.capacity.memory}' | numfmt --from=auto) || exit 1
+        bytes=$(awk -v t="$total" -v p="${s%\%}" 'BEGIN { printf "%d", t * p / 100 }')
+      else
+        bytes=$(numfmt --from=auto "$s") || exit 1
+      fi
+      [ "$bytes" -ge 52428800 ] && [ "$bytes" -le 524288000 ]

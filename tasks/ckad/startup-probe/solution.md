@@ -8,7 +8,7 @@ Run every command on `lab-cp`.
 
 ```bash
 kubectl get pods -n office
-kubectl describe pods -n office
+kubectl describe pods -n office --show-events
 ```
 
 `RESTARTS` goes up, and the events say `Liveness probe failed` and `failed liveness probe, will be restarted`.

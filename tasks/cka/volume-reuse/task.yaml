@@ -1,0 +1,59 @@
+title: Get back the data of a claim that someone deleted
+domain: Storage
+minutes: 8
+lab: cluster
+topics: [persistent-volume-claims, volumes-and-access-modes]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Someone deleted the PersistentVolumeClaim `ledger` in the namespace `shop` by
+  mistake. The data is still on the PersistentVolume `ledger-pv`. The
+  Deployment `ledger` waits for the claim, and its Pod does not start.
+
+  Give the Deployment its data back.
+
+  ## Requirements
+
+  - A PersistentVolumeClaim called `ledger` in `shop` is `Bound` to `ledger-pv`
+  - The Deployment `ledger` has 1 Pod ready, with the old data. Do not change the Deployment
+  - `ledger-pv` still keeps the data when someone deletes the claim
+
+setup:
+  - nodes: [lab-w1]
+    script: files.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The claim ledger is Bound to ledger-pv, which keeps the data
+    points: 4
+    node: lab-cp
+    expected: Bound, ledger-pv, Retain
+    run: |
+      phase=$(kubectl get pvc ledger -n shop -o jsonpath='{.status.phase}' 2>/dev/null)
+      volume=$(kubectl get pvc ledger -n shop -o jsonpath='{.spec.volumeName}' 2>/dev/null)
+      policy=$(kubectl get pv ledger-pv -o jsonpath='{.spec.persistentVolumeReclaimPolicy}' 2>/dev/null)
+      echo "${phase:-no claim}, ${volume:-no volume}, ${policy:-no policy}"
+      [ "$phase, $volume, $policy" = 'Bound, ledger-pv, Retain' ]
+  - name: The Deployment ledger has the old data
+    points: 4
+    node: lab-cp
+    expected: "1 Pod ready, balance: 4182"
+    run: |
+      ready=$(kubectl get deployment ledger -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      data=$(kubectl exec -n shop deploy/ledger -- cat /usr/share/nginx/html/index.html 2>/dev/null)
+      echo "${ready:-0} Pod ready, ${data:-no data}"
+      [ "$ready" = 1 ] && [ "$data" = 'balance: 4182' ]
