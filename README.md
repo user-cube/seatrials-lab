@@ -37,7 +37,7 @@ You need macOS or Linux, 4 GB of free memory and about 12 GB of disk. It is test
 
 3. Press `c` in the first terminal to check your work, and `s` to read the solution.
 
-The other exams work the same way: `seatrials ckad`, `seatrials cks` and `seatrials ckne`.
+The other exams work the same way, and are experimental: `seatrials ckad`, `cks`, `ckne`, `ica`, `cnpe` and `lfcs`.
 
 ## Take a mock exam
 
