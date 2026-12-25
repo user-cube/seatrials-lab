@@ -1,0 +1,6 @@
+title: The kubelet does not start, because of a flag that does not exist
+symptom: "`kubectl get nodes` shows a node that is not `Ready`. Bring it back."
+hints:
+  - Find the node, open a shell on it, and look at the service that talks to the API server.
+  - "`journalctl -u kubelet` says why it stops. `systemctl cat kubelet` shows the files that its flags come from."
+runs: node

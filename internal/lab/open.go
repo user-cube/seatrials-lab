@@ -287,7 +287,7 @@ func (l *Lab) OpenNew(ctx context.Context, o *state.Open) error {
 		return err
 	}
 	next := *o
-	next.Ready = false
+	next.Ready, next.Fault = false, nil
 	version := ""
 	if !o.Empty {
 		var err error

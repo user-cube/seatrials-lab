@@ -1,0 +1,7 @@
+title: The controller of the ReplicaSets was turned off
+symptom: The Deployments in the namespace `tidepool` have no Pods at all. Make them run.
+hints:
+  - The ReplicaSets exist, and nobody creates their Pods. Which component runs the controllers?
+  - That component is healthy. Read its flags.
+runs: master
+single: true

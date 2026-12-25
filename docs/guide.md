@@ -90,6 +90,22 @@ Before something risky, such as an upgrade or an etcd restore, keep a copy of th
 
 A copy stays when you make another open lab or delete it. Each one uses disk space, which grows with what changes after it.
 
+### Break it, and repair it
+
+`seatrials break` breaks something in your open lab and tells you only what you can see. You find the reason and repair it, as in the Troubleshooting part of the CKA.
+
+| Command | What it does |
+|---|---|
+| `seatrials break` | Breaks something, or shows again what is wrong |
+| `seatrials break --check` | Says if it works now |
+| `seatrials break --hint` | Gives a hint, and then one more |
+| `seatrials break --solution` | Explains the problem and how to repair it |
+| `seatrials break --undo` | Repairs it for you |
+
+- The lab needs a cluster that works. The problems that you did not repair yet come first, and some need a worker, or only one master.
+- Many problems use an application in the namespace `tidepool`. The tool deletes it at the end.
+- Your own work stays, but a part of it can stop until you repair the problem. To be safe, keep a copy first with `seatrials open --save`.
+
 ## Use kubectl from your computer
 
 This points `kubectl` to the lab, only in that terminal:

@@ -1,0 +1,6 @@
+title: The Service of the DNS selects no Pods
+symptom: In the namespace `tidepool`, the client can not open `http://web`. The Pods are `Running`. Make it work.
+hints:
+  - Try the IP address of the Service, and then its name. Only one of them fails.
+  - The Pods that answer for the names are healthy. How does the cluster send a question to them?
+runs: master

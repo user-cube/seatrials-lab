@@ -1,0 +1,6 @@
+title: The Service sends the traffic to a wrong port
+symptom: In the namespace `tidepool`, the client can not open `http://web`. The Pods are `Running`. Make it work.
+hints:
+  - The name gives the right address, and the connection is refused.
+  - The Service has endpoints. Compare their port with the port where the Pods listen.
+runs: master

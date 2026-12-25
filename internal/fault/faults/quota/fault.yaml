@@ -1,0 +1,6 @@
+title: A ResourceQuota asks for requests that the Pods do not have
+symptom: The Deployments in the namespace `tidepool` have no Pods at all. Make them run.
+hints:
+  - The Deployment does not say much. Look at the events of its ReplicaSet.
+  - Something in the namespace puts a condition on every new Pod.
+runs: master

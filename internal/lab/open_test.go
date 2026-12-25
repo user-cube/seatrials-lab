@@ -34,6 +34,12 @@ shell)
   *'kubeadm init'*) echo 'kubeadm join it'; echo secret ;;
   *'read -ra command'*) echo "$4 $*" | grep -o "^[^ ]*\|KEY=[a-z]*" | paste -sd' ' - >> joins ;;
   *falco.deb*) echo "$4:falco" >> tools ;;
+  *'delete namespace tidepool'*) ;;
+  # The scripts of the faults have a node, and their checks do not.
+  *tidepool*) case "$*" in
+    *NODE=*) if [ -f broken ]; then rm broken; else touch broken; fi ;;
+    *) if [ -f broken ]; then echo "it does not work"; exit 1; fi ;;
+    esac ;;
   *'taint nodes'*) echo "$4 taint" >> joins ;;
   esac ;;
 esac

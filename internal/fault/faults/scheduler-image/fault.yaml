@@ -1,0 +1,7 @@
+title: The scheduler has an image that does not exist
+symptom: The new Pods in the namespace `tidepool` stay `Pending`. Make them run.
+hints:
+  - "`kubectl describe` shows no events for these Pods. Which component gives a node to a Pod?"
+  - Look at the Pods of `kube-system`. The one with the problem comes from a file on the control plane node.
+runs: master
+single: true

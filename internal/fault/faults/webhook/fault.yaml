@@ -1,0 +1,6 @@
+title: A webhook that does not exist must accept each Pod
+symptom: The Deployments in the namespace `tidepool` have no Pods at all. Make them run.
+hints:
+  - The Deployment does not say much. Look at the events of its ReplicaSet.
+  - The API server asks somebody else before it accepts a Pod. This configuration has no namespace.
+runs: master

@@ -24,6 +24,8 @@ type State struct {
 	Open *Open `json:"open,omitempty"`
 	// Saves are the copies of the open lab that the user made, by name.
 	Saves map[string]*Save `json:"saves,omitempty"`
+	// Repaired has the faults that the user found, by id.
+	Repaired []string `json:"repaired,omitempty"`
 	// Exam is the mock exam in progress, or the last one that ended.
 	Exam *Exam `json:"exam,omitempty"`
 	// Best keeps the best result of each task.
@@ -42,8 +44,21 @@ type Open struct {
 	Tools string `json:"tools,omitempty"`
 	// Version is the minor version of Kubernetes that the cluster started with.
 	Version string `json:"version,omitempty"`
+	// Fault is what is broken on purpose, until the user repairs it.
+	Fault *Fault `json:"fault,omitempty"`
 	// Ready is false until every VM is complete.
 	Ready bool `json:"ready,omitempty"`
+}
+
+// Fault is a problem that the tool made in the open lab.
+type Fault struct {
+	ID string `json:"id"`
+	// Node is where the problem is.
+	Node  string    `json:"node"`
+	At    time.Time `json:"at"`
+	Hints int       `json:"hints,omitempty"`
+	// Half is true until the problem is complete.
+	Half bool `json:"half,omitempty"`
 }
 
 // Save is a copy of the open lab, to go back to.
