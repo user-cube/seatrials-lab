@@ -1,0 +1,84 @@
+title: Turn a program into a service
+domain: Essential Commands
+minutes: 8
+lab: empty
+topics: [service-units]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The program `/opt/stock/stock.py` on `lab-cp` answers in a port, and somebody starts it by hand
+  each day. It reads the port from the variable `PORT`. Sometimes it fails, and nobody sees it.
+
+  ## Requirements
+
+  - The service `stock` runs this program as the user `stock`, which exists
+  - The variable `PORT` comes from the file `/etc/stock.conf`, which exists. Do not write the port in the unit
+  - When the program fails, it starts again after 2 seconds
+  - It can use up to 100 MiB of memory, and the rest of the system is only to read for it, except `/var/lib/stock`
+  - It starts with the machine, after the network is ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The service answers, with its user and its file
+    points: 4
+    node: lab-cp
+    expected: "stock ok in 8300, user stock, the port is from /etc/stock.conf"
+    run: |
+      for _ in $(seq 8); do pid=$(systemctl show stock -p MainPID --value 2>/dev/null); answer=$(curl -s -m 2 http://localhost:8300); [ -n "$answer" ] && [ "${pid:-0}" != 0 ] && break; sleep 1; done
+      if [ "${pid:-0}" = 0 ]; then found='the service stock does not run'
+      else
+        if systemctl show stock -p EnvironmentFiles --value | grep -q '^/etc/stock.conf' && ! systemctl show stock -p Environment --value | grep -q PORT; then f='the port is from /etc/stock.conf'; else f='the port is not from /etc/stock.conf'; fi
+        found="${answer:-no answer} in 8300, user $(ps -o user= -p "$pid"), $f"
+      fi
+      echo "$found"
+      [ "$found" = 'stock ok in 8300, user stock, the port is from /etc/stock.conf' ]
+  - name: It comes back after a failure
+    points: 3
+    node: lab-cp
+    expected: "after a failure: another process, in 2 seconds"
+    run: |
+      wait=$(systemctl show stock -p RestartUSec --value 2>/dev/null); old=$(systemctl show stock -p MainPID --value 2>/dev/null)
+      if [ "${old:-0}" != 0 ]; then kill -9 "$old"; sleep 4; new=$(systemctl show stock -p MainPID --value); fi
+      if [ "${new:-0}" != 0 ] && [ "$new" != "$old" ]; then a='another process'; else a='no process'; fi
+      found="after a failure: $a, in ${wait%s} seconds"
+      echo "$found"
+      [ "$found" = 'after a failure: another process, in 2 seconds' ]
+  - name: It has its limits
+    points: 2
+    node: lab-cp
+    expected: "memory: 100 MiB, writes in /var/lib/stock and not in /opt"
+    run: |
+      m=$(systemctl show stock -p MemoryMax --value 2>/dev/null); case $m in ''|infinity) m=0;; esac
+      for _ in $(seq 8); do pid=$(systemctl show stock -p MainPID --value 2>/dev/null); [ "${pid:-0}" != 0 ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" != systemd ] && break; sleep 1; done; w='writes anywhere'
+      if [ "${pid:-0}" != 0 ]; then
+        o() { nsenter -t "$pid" -m findmnt -n -o OPTIONS --target "$1" 2>/dev/null | cut -d, -f1; }
+        [ "$(o /opt)" = ro ] && [ "$(o /var/log)" = ro ] && [ "$(o /var/lib/stock)" = rw ] && w='writes in /var/lib/stock and not in /opt'
+      fi
+      found="memory: $((m / 1048576)) MiB, $w"
+      echo "$found"
+      [ "$found" = 'memory: 100 MiB, writes in /var/lib/stock and not in /opt' ]
+  - name: It starts with the machine
+    points: 1
+    node: lab-cp
+    expected: "enabled, after the network"
+    run: |
+      if systemctl show stock -p After --value 2>/dev/null | grep -q network-online.target && systemctl show stock -p Wants -p Requires --value | grep -q network-online.target; then n='after the network'; else n='without the network'; fi
+      found="$(systemctl is-enabled stock 2>/dev/null || echo 'not enabled'), $n"
+      echo "$found"
+      [ "$found" = 'enabled, after the network' ]

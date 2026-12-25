@@ -1,0 +1,80 @@
+title: Make the access with SSH safer
+domain: Networking
+minutes: 9
+lab: empty
+topics: [openssh]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  Ana, the user `ana` of `lab-cp`, works every day on `lab-w1`, where she also has the user
+  `ana`. She writes her password each time, and the server is too open.
+
+  You also enter `lab-w1` with SSH, and your user is in the group `remote`. Keep a session
+  open while you change the server, and test before you close it.
+
+  ## Requirements
+
+  - On `lab-cp`, `ana` enters with `ssh files`, with no password and no question. This goes to `lab-w1`, with a key of type ed25519
+  - On `lab-w1`, nobody enters with a password, and `root` does not enter at all
+  - On `lab-w1`, only the users of the group `remote` enter. `ana` is not in it yet, and `tom` does not enter any more
+
+  The password of `ana` on `lab-w1` is `harbour-2026`.
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix-1.sh
+  - nodes: [lab-w1]
+    script: fix-2.sh
+
+checks:
+  - name: Ana enters with her key
+    points: 4
+    node: lab-cp
+    expected: "ssh files: ana on lab-w1, key ed25519"
+    run: |
+      name=$(timeout 10 su - ana -c 'ssh -o BatchMode=yes -o ConnectTimeout=5 files "id -un; hostname"' 2>/dev/null | xargs)
+      key=$(timeout 10 su - ana -c 'ssh -v -o BatchMode=yes -o ConnectTimeout=5 files true' 2>&1 | grep -oE 'Server accepts key: .*' | grep -oE 'ED25519|RSA|ECDSA' | tr A-Z a-z | head -1)
+      found="ssh files: $(if [ -n "$name" ]; then echo "${name% *} on ${name#* }"; else echo 'does not enter'; fi), key ${key:-none}"
+      echo "$found"
+      [ "$found" = 'ssh files: ana on lab-w1, key ed25519' ]
+  - name: No passwords, and no root
+    points: 4
+    node: lab-w1
+    expected: "passwords: no, root: no"
+    run: |
+      sshd=$(sshd -T -C user=ana,host=lab-cp,addr=10.110.0.11 2>/dev/null)
+      p=$(awk '$1 == "passwordauthentication" || $1 == "kbdinteractiveauthentication" { print $2 }' <<< "$sshd" | sort -u | tail -1)
+      real=$(ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=none -o ConnectTimeout=5 ana@10.110.0.12 true 2>&1 | grep -c 'password')
+      [ "$real" -gt 0 ] && p='yes, in the server that runs'
+      found="passwords: ${p:-?}, root: $(awk '$1 == "permitrootlogin" { print $2 }' <<< "$sshd")"
+      echo "$found"
+      [ "$found" = 'passwords: no, root: no' ]
+  - name: Only the group remote enters
+    points: 2
+    node: lab-w1
+    expected: "only the group remote, ana: in it, tom: not in it"
+    run: |
+      groups=$(sshd -T 2>/dev/null | awk '$1 == "allowgroups" { print $2 }' | xargs)
+      member() { if id -nG "$1" | grep -qw remote; then echo 'in it'; else echo 'not in it'; fi; }
+      found="$(if [ "$groups" = remote ]; then echo only the group remote; else echo "groups: ${groups:-all}"; fi), ana: $(member ana), tom: $(member tom)"
+      echo "$found"
+      [ "$found" = 'only the group remote, ana: in it, tom: not in it' ]

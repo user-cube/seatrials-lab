@@ -33,6 +33,9 @@ type Exam struct {
 	Domains map[string]int `yaml:"domains"`
 	// Docs are the sites that the browser of the real exam can open.
 	Docs []Doc `yaml:"docs"`
+	// Offline is true when the real exam has no browser, only the manual pages
+	// and the documents of the machine.
+	Offline bool `yaml:"offline"`
 	// place of each domain in exam.yaml, for the order of the tasks.
 	place map[string]int
 }
@@ -264,6 +267,9 @@ func loadExam(fsys fs.FS, id string) (*Exam, error) {
 		return nil, fmt.Errorf("pass must be a percentage, not %d", e.Pass)
 	case total != 100:
 		return nil, fmt.Errorf("the weights of the domains add up to %d, not 100", total)
+	}
+	if e.Offline && len(e.Docs) > 0 {
+		return nil, fmt.Errorf("an exam with offline has no docs")
 	}
 	for _, d := range e.Docs {
 		if d.Name == "" || !strings.HasPrefix(d.URL, "https://") {

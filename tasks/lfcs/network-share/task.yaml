@@ -1,0 +1,79 @@
+title: Share folders on the network
+domain: Storage
+minutes: 10
+lab: empty
+topics: [network-storage, automounters]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  `lab-w1` has the folders `/srv/docs` and `/srv/upload`. `lab-cp` must use them over the
+  network, with NFS, and mount them only when somebody needs them.
+
+  The NFS server is installed on `lab-w1`, and autofs on `lab-cp`. Both have their default configuration.
+
+  ## Requirements
+
+  - `lab-w1` shares `/srv/docs` only to read, and `/srv/upload` to read and write, only with `10.110.0.11`
+  - On `lab-cp`, root can not write as root in `/srv/upload`: this is the default of NFS
+  - On `lab-cp`, `/shared/docs` and `/shared/upload` mount by themselves when somebody enters, and autofs unmounts them after 60 seconds without use
+  - Both work after a restart. Do not put them in `/etc/fstab`
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix-1.sh
+  - nodes: [lab-cp]
+    script: fix-2.sh
+
+checks:
+  - name: The server shares the two folders
+    points: 4
+    node: lab-w1
+    expected: "docs: 10.110.0.11 ro root_squash, upload: 10.110.0.11 rw root_squash"
+    run: |
+      show() { exportfs -s 2>/dev/null | awk -v d="$1" '$1 == d { split($2, a, "("); o = "," a[2]; print a[1], (o ~ /,rw,/ ? "rw" : "ro"), (o ~ /,no_root_squash/ ? "no_root_squash" : "root_squash") }' | xargs; }
+      a=$(show /srv/docs); b=$(show /srv/upload)
+      cp /var/lib/nfs/etab /tmp/lab-etab; exportfs -ra 2>/dev/null
+      [ "$(show /srv/docs)$(show /srv/upload)" = "$a$b" ] || b="$b, but not after a restart"
+      found="docs: ${a:-not shared}, upload: ${b:-not shared}"
+      echo "$found"
+      [ "$found" = 'docs: 10.110.0.11 ro root_squash, upload: 10.110.0.11 rw root_squash' ]
+  - name: The folders mount when somebody enters
+    points: 4
+    node: lab-cp
+    expected: "docs: price list, upload: a user can write, both with nfs4"
+    run: |
+      text=$(timeout 10 cat /shared/docs/prices.txt 2>/dev/null)
+      if timeout 10 su nobody -s /bin/bash -c 'touch /shared/upload/lab-check && rm /shared/upload/lab-check' 2>/dev/null; then w='a user can write'; else w='a user can not write'; fi
+      t=$(for d in docs upload; do findmnt -n -t nfs,nfs4 -o FSTYPE /shared/$d; done | sort | uniq -c | xargs)
+      found="docs: ${text:-nothing}, upload: $w, $(if [ "$t" = '2 nfs4' ]; then echo both with nfs4; else echo "mounts: ${t:-none}"; fi)"
+      echo "$found"
+      [ "$found" = 'docs: price list, upload: a user can write, both with nfs4' ]
+  - name: autofs does it, also after a restart
+    points: 2
+    node: lab-cp
+    expected: "autofs: enabled, 60 seconds, not in fstab"
+    run: |
+      wait=$(findmnt -n -t autofs -o OPTIONS --list 2>/dev/null | grep -oE 'timeout=[0-9]+' >/dev/null; awk '$3 == "autofs" && $2 ~ "^/shared" { print $4 }' /proc/mounts | grep -oE 'timeout=[0-9]+' | head -1 | cut -d= -f2)
+      if grep -vE '^ *#' /etc/fstab | grep -q /shared; then f='in fstab'; else f='not in fstab'; fi
+      found="autofs: $(systemctl is-enabled autofs 2>/dev/null), ${wait:-no} seconds, $f"
+      echo "$found"
+      [ "$found" = 'autofs: enabled, 60 seconds, not in fstab' ]

@@ -1,0 +1,70 @@
+title: Run a container as a service
+domain: Operations Deployment
+minutes: 8
+lab: empty
+topics: [linux-containers]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/shop` has a `Containerfile` and a page. Run it on `lab-cp` with Podman,
+  as root, so that the shop is always there. Podman is installed.
+
+  ## Requirements
+
+  - The image is `localhost/shop:1.0`, from the files of `/opt/shop`
+  - The container `shop` runs this image. Port 8080 of the machine goes to port 80 of the container
+  - The container reads the prices from the folder `/srv/prices` of the machine, at `/usr/share/nginx/html/prices`, and it can not change them
+  - It can use up to 128 MiB of memory
+  - It starts with the machine
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The container runs the right image
+    points: 4
+    node: lab-cp
+    expected: "shop runs localhost/shop:1.0, port 8080: welcome to the shop"
+    run: |
+      image=$(podman inspect shop --format '{{.ImageName}} {{.State.Status}}' 2>/dev/null)
+      page=$(curl -s -m 3 http://localhost:8080/)
+      if [ "${image#* }" = running ]; then found="shop runs ${image% *}, port 8080: ${page:-no answer}"; else found='no container shop that runs'; fi
+      echo "$found"
+      [ "$found" = 'shop runs localhost/shop:1.0, port 8080: welcome to the shop' ]
+  - name: It reads the prices, and has a limit of memory
+    points: 3
+    node: lab-cp
+    expected: "prices: tea 3, only to read, memory 128 MiB"
+    run: |
+      curl -s -m 3 http://localhost:8080/prices/today.txt > /tmp/lab-prices 2>/dev/null; prices=$(head -1 /tmp/lab-prices | cut -c1-20)
+      if podman exec shop sh -c 'touch /usr/share/nginx/html/prices/lab-check && rm /usr/share/nginx/html/prices/lab-check' >/dev/null 2>&1; then mode='it can write'; else mode='only to read'; fi
+      found="prices: ${prices:-none}, $mode, memory $(( $(podman inspect shop --format '{{.HostConfig.Memory}}' 2>/dev/null || echo 0) / 1048576 )) MiB"
+      echo "$found"
+      [ "$found" = 'prices: tea 3, only to read, memory 128 MiB' ]
+  - name: It starts with the machine
+    points: 3
+    node: lab-cp
+    expected: "something starts it with the machine"
+    run: |
+      found='nothing starts it with the machine'
+      unit=$(podman inspect shop --format '{{index .Config.Labels "PODMAN_SYSTEMD_UNIT"}}' 2>/dev/null)
+      for u in $unit $(grep -lsE 'podman (run|start).*shop' /etc/systemd/system/*.service | xargs -rn1 basename); do
+        if [ -n "$(systemctl show "$u" -p WantedBy --value 2>/dev/null)" ]; then found='something starts it with the machine'; fi
+      done
+      if [ "$(podman inspect shop --format '{{.HostConfig.RestartPolicy.Name}}' 2>/dev/null)" = always ] && systemctl is-enabled -q podman-restart 2>/dev/null; then found='something starts it with the machine'; fi
+      echo "$found"
+      [ "$found" = 'something starts it with the machine' ]

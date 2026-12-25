@@ -1,0 +1,57 @@
+title: Repair a service that does not start
+domain: Operations Deployment
+minutes: 8
+lab: empty
+topics: [processes-and-services]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The service `orders` stopped after somebody moved it to `lab-cp`. It should answer
+  `orders ok` at `http://localhost:8080`.
+
+  ## Requirements
+
+  - `orders` answers at `http://localhost:8080`, and it runs as the user `orders`
+  - It starts with the machine, and nothing else takes its port
+  - Do not change `/opt/orders/server.py`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The service answers, with its own user
+    points: 5
+    node: lab-cp
+    expected: "orders ok, from the user orders"
+    run: |
+      answer=$(curl -s -m 3 http://localhost:8080 | head -1)
+      pid=$(systemctl show orders -p MainPID --value); user=$(ps -o user= -p "$pid" 2>/dev/null)
+      found="${answer:-no answer}, from the user ${user:-nobody}"
+      sha256sum -c --quiet /var/lib/lab-orders >/dev/null 2>&1 || found='server.py is not the same'
+      if [ "$pid" = 0 ]; then found='the service orders does not run'; fi
+      echo "$found"
+      [ "$found" = 'orders ok, from the user orders' ]
+  - name: It starts with the machine, and the port is free for it
+    points: 5
+    node: lab-cp
+    expected: "orders: enabled, legacy-web: inactive and not enabled"
+    run: |
+      old=$(systemctl is-active legacy-web); case $(systemctl is-enabled legacy-web 2>/dev/null) in enabled*) at='enabled';; *) at='not enabled';; esac
+      [ "$old" = active ] || old=inactive
+      found="orders: $(systemctl is-enabled orders 2>/dev/null), legacy-web: $old and $at"
+      echo "$found"
+      [ "$found" = 'orders: enabled, legacy-web: inactive and not enabled' ]

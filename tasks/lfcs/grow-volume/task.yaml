@@ -1,0 +1,70 @@
+title: Give more space to an application
+domain: Storage
+minutes: 8
+lab: empty
+topics: [logical-volumes]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  On `lab-cp`, the application in `/srv/app` has almost no space. It is on the logical volume
+  `app` of the volume group `data`, and this group is full. The disk `/dev/loop21` is new and empty.
+
+  The application runs all the time. Do not unmount `/srv/app`.
+
+  ## Requirements
+
+  - The disk `/dev/loop21` is in the volume group `data`
+  - `/srv/app` has at least 650 MiB, with all its files
+  - A new logical volume `logs`, of 320 MiB, has the filesystem XFS, and is mounted in `/srv/logs`
+  - Both are mounted after a restart
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The new disk is in the group
+    points: 2
+    node: lab-cp
+    expected: "data: loop20 loop21"
+    run: |
+      found="data: $(pvs --noheadings -o pv_name -S vg_name=data 2>/dev/null | awk '{ sub(".*/", "", $1); print $1 }' | sort | xargs)"
+      echo "$found"
+      [ "$found" = 'data: loop20 loop21' ]
+  - name: The application has more space, and never stopped
+    points: 4
+    node: lab-cp
+    expected: "at least 650 MiB, the same data, the application runs"
+    run: |
+      size=$(df --output=size -m /srv/app | tail -1 | xargs)
+      if mountpoint -q /srv/app && sha256sum -c --quiet /var/lib/lab-app >/dev/null 2>&1; then d='the same data'; else d='other data'; fi
+      if [ "$(systemctl show shop-app -p MainPID --value)" = "$(cat /var/lib/lab-pid)" ] || [ "$(uptime -s | date -f - +%s)" -gt "$(stat -c %Y /var/lib/lab-pid)" ]; then r='the application runs'; else r='the application stopped'; fi
+      found="$(if [ "$size" -ge 650 ]; then echo at least 650 MiB; else echo "$size MiB"; fi), $d, $r"
+      echo "$found"
+      [ "$found" = 'at least 650 MiB, the same data, the application runs' ]
+  - name: The logs have their volume
+    points: 4
+    node: lab-cp
+    expected: "logs: 320 MiB, xfs in /srv/logs, after a restart: yes"
+    run: |
+      size=$(lvs --noheadings --units m --nosuffix -o lv_size data/logs 2>/dev/null | awk '{ print int($1 + 0.5) }')
+      type=$(findmnt -n -o FSTYPE /srv/logs 2>/dev/null); dev=$(readlink -f /dev/data/logs)
+      [ "$(readlink -f "$(findmnt -n -o SOURCE /srv/logs 2>/dev/null)")" = "$dev" ] || type='nothing'
+      tab=$(findmnt --fstab -n -e -o SOURCE /srv/logs 2>/dev/null)
+      if [ -n "$tab" ] && [ "$(readlink -f "$tab")" = "$dev" ]; then after=yes; else after=no; fi
+      found="logs: ${size:-0} MiB, ${type:-nothing} in /srv/logs, after a restart: $after"
+      echo "$found"
+      [ "$found" = 'logs: 320 MiB, xfs in /srv/logs, after a restart: yes' ]

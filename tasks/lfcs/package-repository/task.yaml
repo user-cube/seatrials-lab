@@ -1,0 +1,81 @@
+title: Install software from another repository
+domain: Operations Deployment
+minutes: 8
+lab: empty
+topics: [package-management]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The team has its own repository of packages at `http://lab-w1:8000`, in the flat format:
+  `deb http://lab-w1:8000/ ./`. Its public key is at `http://lab-w1:8000/shop.asc`.
+
+  On `lab-cp`, somebody also changed a file of the package `tree`, and the command no longer
+  works.
+
+  ## Requirements
+
+  - `lab-cp` uses this repository, and trusts its key only for this repository
+  - The package `shop-agent` is installed in the version `1.1`, and an upgrade of the system does not change it
+  - `tree` works, with the files of its package
+  - The file `/opt/owner.txt` has the name of the package that the file `/usr/bin/whatis` comes from. Follow the links, if there are any
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The repository is there, with its own key
+    points: 3
+    node: lab-cp
+    expected: "the repository works, its key is only for it"
+    run: |
+      if apt-get update -q 2>&1 | grep -E '^(E|W):' | grep -q lab-w1; then works='the repository has an error'; elif apt-cache policy shop-agent | grep -q 'http://lab-w1:8000'; then works='the repository works'; else works='no repository'; fi
+      if grep -rqsE 'trusted[=:] *yes' /etc/apt/sources.list /etc/apt/sources.list.d; then key='nobody checks its key'
+      elif gpg --show-keys --with-colons /etc/apt/trusted.gpg /etc/apt/trusted.gpg.d/* 2>/dev/null | grep -q shop@example.com; then key='its key is for all the repositories'
+      elif grep -rqsiE 'signed-by' $(grep -rlsE 'lab-w1:8000' /etc/apt/sources.list /etc/apt/sources.list.d) /dev/null; then key='its key is only for it'; else key='no key'; fi
+      found="$works, $key"
+      echo "$found"
+      [ "$found" = 'the repository works, its key is only for it' ]
+  - name: The right version stays installed
+    points: 3
+    node: lab-cp
+    expected: "version 1.1, on hold"
+    run: |
+      version=$(dpkg-query -W -f '${Version}' shop-agent 2>/dev/null)
+      if apt-mark showhold | grep -qx shop-agent || [ "$(apt-cache policy shop-agent | awk '/Candidate/ { print $2 }')" = 1.1 ]; then hold='on hold'; else hold='an upgrade can change it'; fi
+      found="version ${version:-none}, $hold"
+      echo "$found"
+      [ "$found" = 'version 1.1, on hold' ]
+  - name: tree has the files of its package
+    points: 2
+    node: lab-cp
+    expected: "tree works, no changed files"
+    run: |
+      if tree --version >/dev/null 2>&1; then works='tree works'; else works='tree does not work'; fi
+      if dpkg-query -W tree >/dev/null 2>&1 && [ -z "$(dpkg --verify tree)" ]; then files='no changed files'; else files='with changed files'; fi
+      found="$works, $files"
+      echo "$found"
+      [ "$found" = 'tree works, no changed files' ]
+  - name: The owner of the file is right
+    points: 2
+    node: lab-cp
+    expected: "man-db"
+    run: |
+      found=$(tr -d '[:space:]' < /opt/owner.txt 2>/dev/null); found=${found:-no file}
+      echo "$found"
+      [ "$found" = 'man-db' ]

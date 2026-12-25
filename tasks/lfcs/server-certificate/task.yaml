@@ -1,0 +1,82 @@
+title: Give a certificate to a web server
+domain: Essential Commands
+minutes: 9
+lab: empty
+topics: [tls-certificates]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  nginx on `lab-cp` serves the shop only with HTTP. The company has its own certificate
+  authority (CA) in `/opt/ca`: the certificate is `ca.crt`, and its private part is `ca-private`.
+
+  The folder `/opt/certs` has the certificates of other servers. One of them ends soon.
+
+  ## Requirements
+
+  - `https://shop.internal` answers with the shop. The name already goes to `lab-cp`
+  - The certificate is from this CA, is good for the names `shop.internal` and `www.shop.internal`, and ends in 90 days
+  - Its private key is RSA with 3072 bits or more, or EC, and only root can read it. It is not in `/opt`
+  - `lab-cp` trusts the CA: `curl https://shop.internal` works without other options
+  - The file `/opt/ends-first.txt` has the name of the file in `/opt/certs` that ends first
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The shop answers with HTTPS, and the machine trusts it
+    points: 4
+    node: lab-cp
+    expected: "https://shop.internal: welcome to the shop, https://www.shop.internal: 200"
+    run: |
+      a=$(curl -s -m 3 https://shop.internal 2>/dev/null | head -c 40); b=$(curl -s -m 3 -o /dev/null -w '%{http_code}' https://www.shop.internal 2>/dev/null)
+      found="https://shop.internal: ${a:-no answer}, https://www.shop.internal: $b"
+      echo "$found"
+      [ "$found" = 'https://shop.internal: welcome to the shop, https://www.shop.internal: 200' ]
+  - name: The certificate is from the CA, for 90 days
+    points: 3
+    node: lab-cp
+    expected: "from the CA of the company, for 90 days"
+    run: |
+      timeout 5 openssl s_client -connect localhost:443 -servername shop.internal </dev/null 2>/dev/null | openssl x509 > /tmp/lab-crt 2>/dev/null
+      if openssl verify -CAfile /opt/ca/ca.crt /tmp/lab-crt >/dev/null 2>&1; then c='from the CA of the company'; else c='not from the CA of the company'; fi
+      x() { date -d "$(openssl x509 -in /tmp/lab-crt -noout -$1 2>/dev/null | cut -d= -f2)" +%s; }
+      if [ -s /tmp/lab-crt ]; then found="$c, for $(( ($(x enddate) - $(x startdate) + 43200) / 86400 )) days"; else found='no certificate'; fi
+      echo "$found"
+      [ "$found" = 'from the CA of the company, for 90 days' ]
+  - name: The private key is strong, and closed
+    points: 2
+    node: lab-cp
+    expected: "the key is strong, only root reads it"
+    run: |
+      f=$(nginx -T 2>/dev/null | awk '$1 == "ssl_certificate_key" { sub(";", "", $2); print $2; exit }'); f=$(readlink -f "$f")
+      info=$(openssl pkey -in "$f" -noout -text 2>/dev/null | head -1); bits=$(grep -oE '[0-9]+ bit' <<< "$info" | cut -d' ' -f1)
+      if [ -z "$bits" ]; then found='nginx has no private key'
+      else
+        if [ "$bits" -ge 3072 ] || openssl pkey -in "$f" -noout -text 2>/dev/null | grep -qE 'ASN1 OID|ED25519'; then s='the key is strong'; else s="the key has $bits bits"; fi
+        if [[ $(stat -c '%U %a' "$f") =~ ^root\ [4-7]00$ ]] && [[ $f != /opt/* ]]; then r='only root reads it'; else r='others can read it, or it is in /opt'; fi
+        found="$s, $r"
+      fi
+      echo "$found"
+      [ "$found" = 'the key is strong, only root reads it' ]
+  - name: The file has the certificate that ends first
+    points: 1
+    node: lab-cp
+    expected: "the right name"
+    run: |
+      n=$(tr -d '[:space:]' < /opt/ends-first.txt 2>/dev/null); if [ -z "$n" ]; then found='no name'; elif [ "${n##*/}" = "$(cat /var/lib/lab-first)" ]; then found='the right name'; else found="another name: $n"; fi
+      echo "$found"
+      [ "$found" = 'the right name' ]

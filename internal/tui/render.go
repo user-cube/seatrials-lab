@@ -159,10 +159,17 @@ func Statement(t *task.Task, style string, width int) string {
 		"\n\n" + Markdown(t.Statement, style, width)
 }
 
+// offlineDocs is for the exams without a browser.
+const offlineDocs = "Only what the terminal has: the manual pages, with man, and the documents in /usr/share. There is no browser."
+
 // Docs renders the sites that the browser of the real exam can open.
 func Docs(e *task.Exam, width int) string {
 	var b strings.Builder
 	b.WriteString(box(width).Render(bold.Render("What you can open in the "+e.Name)) + "\n\n")
+	if e.Offline {
+		b.WriteString(lipgloss.NewStyle().PaddingLeft(2).Width(min(width, maxWidth)).Render(offlineDocs))
+		return b.String()
+	}
 	for _, d := range e.Docs {
 		b.WriteString("  " + bold.Render(d.Name) + "\n  " + cyan.Render(d.URL) + "\n\n")
 	}

@@ -1,0 +1,73 @@
+title: Join network cards
+domain: Networking
+minutes: 8
+lab: empty
+topics: [bridges-and-bonds]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` has three free network cards: `port1`, `port2` and `port3`. The cables of
+  `port1` and `port2` go to the same switch, where the address `10.40.0.1` answers.
+
+  ## Requirements
+
+  - `bond0` joins `port1` and `port2`. One works, and the other takes its place when it fails: the mode is `active-backup`, and it looks at the cable every 100 ms
+  - `bond0` has the address `10.40.0.10/24`
+  - `br0` is a bridge with `port3`, and it has the address `10.50.0.1/24`
+  - Both are there after a restart, and the other network cards stay as they are
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The bond joins the two cards
+    points: 4
+    node: lab-cp
+    expected: "bond0: port1 port2, active-backup, every 100 ms"
+    run: |
+      mode=$(cut -d' ' -f1 /sys/class/net/bond0/bonding/mode 2>/dev/null)
+      found="bond0: $(tr ' ' '\n' < /sys/class/net/bond0/bonding/slaves 2>/dev/null | sort | xargs), ${mode:-no bond}, every $(cat /sys/class/net/bond0/bonding/miimon 2>/dev/null || echo 0) ms"
+      echo "$found"
+      [ "$found" = 'bond0: port1 port2, active-backup, every 100 ms' ]
+  - name: It has its address, and it works
+    points: 2
+    node: lab-cp
+    expected: "10.40.0.10/24, the switch answers"
+    run: |
+      if ping -c 1 -W 2 -I bond0 10.40.0.1 >/dev/null 2>&1; then a='the switch answers'; else a='the switch does not answer'; fi
+      now=$(ip -o -4 address show dev bond0 2>/dev/null | awk '{ print $4 }' | xargs); found="${now:-no address}, $a"
+      echo "$found"
+      [ "$found" = '10.40.0.10/24, the switch answers' ]
+  - name: The bridge has its card and its address
+    points: 2
+    node: lab-cp
+    expected: "br0: port3, 10.50.0.1/24"
+    run: |
+      if [ -d /sys/class/net/br0/bridge ]; then ports=$(ls /sys/class/net/br0/brif | xargs); fi
+      now=$(ip -o -4 address show dev br0 2>/dev/null | awk '{ print $4 }' | xargs); found="br0: ${ports:-no bridge with ports}, ${now:-no address}"
+      echo "$found"
+      [ "$found" = 'br0: port3, 10.50.0.1/24' ]
+  - name: They stay after a restart
+    points: 2
+    node: lab-cp
+    expected: "in the files: bond0 br0"
+    run: |
+      netplan get > /tmp/lab-netplan 2>/dev/null; networkctl cat 2>/dev/null >> /tmp/lab-netplan; cat /etc/systemd/network/*.network >> /tmp/lab-netplan 2>/dev/null
+      for n in bond0 br0; do if grep -qE "^ *$n:|Name=$n\$|Bond=$n\$|Bridge=$n\$" /tmp/lab-netplan; then list="$list $n"; fi; done
+      found="in the files:${list:- nothing}"
+      echo "$found"
+      [ "$found" = 'in the files: bond0 br0' ]

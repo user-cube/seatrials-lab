@@ -1,0 +1,67 @@
+title: Free the space of a disk
+domain: Essential Commands
+minutes: 8
+lab: empty
+topics: [disk-space]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The disk of `/srv/logs` on `lab-cp` is full, and the service `collector` can not write any
+  more. The file `/srv/logs/app.log` is important: do not lose it.
+
+  ## Requirements
+
+  - At least half of `/srv/logs` is free
+  - `app.log` still has all its lines, or they are in a file next to it, compressed or not
+  - `collector` runs
+  - Every day, `logrotate` changes `/srv/logs/app.log` for a new file when it has more than 10 MB. It keeps 5 old files, compressed
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Half of the disk is free, and nothing is lost
+    points: 6
+    node: lab-cp
+    expected: "at least half is free, app.log: all the lines, collector: active"
+    run: |
+      use=$(df --output=pcent /srv/logs | tail -1 | tr -dc 0-9)
+      if [ "$use" -le 50 ] && mountpoint -q /srv/logs; then half='at least half is free'; else half="$((100 - use))% is free"; fi
+      cd /srv/logs; n='some lines are missing'
+      if { for f in $(ls -r app.log?* 2>/dev/null) app.log; do case $f in *.gz) zcat "$f";; *.xz) xzcat "$f";; *) cat "$f" 2>/dev/null;; esac; done; } | head -60000 | sha256sum | cmp -s - /var/lib/lab-log; then n='all the lines'; fi
+      found="$half, app.log: $n, collector: $(systemctl is-active collector)"
+      echo "$found"
+      [ "$found" = 'at least half is free, app.log: all the lines, collector: active' ]
+  - name: logrotate takes care of the file
+    points: 4
+    node: lab-cp
+    expected: "more than 10 MB: a new file, 5 old ones, compressed"
+    run: |
+      d=$(mktemp -d); mkdir $d/logs; cp -r /etc/logrotate.conf /etc/logrotate.d $d/
+      grep -lsE '/srv/logs' $d/logrotate.d/* $d/logrotate.conf > $d/list
+      if [ -s $d/list ]; then
+        sed -n '/\/srv\/logs/,/}/p' $(cat $d/list) | sed "s#/srv/logs#$d/logs#g" > $d/conf; chmod 644 $d/conf; chmod 755 $d
+        head -c 1M /dev/zero > $d/logs/app.log; logrotate -s $d/state $d/conf 2>/dev/null; echo "\"$d/logs/app.log\" 2020-1-1-0:0:0" > $d/s0
+        { echo 'logrotate state -- version 2'; cat $d/s0; } > $d/state
+        logrotate -s $d/state $d/conf >/dev/null 2>&1; small=$(ls $d/logs | wc -l)
+        for i in 1 2 3 4 5 6 7 8; do head -c 11M /dev/zero > $d/logs/app.log; { echo 'logrotate state -- version 2'; echo "\"$d/logs/app.log\" 2020-1-1-0:0:0"; } > $d/state; ls $d/logs | grep -q -- - && for f in $d/logs/app.log-*; do mv "$f" "${f/app.log-/app.log-19$i}" 2>/dev/null; done; logrotate -s $d/state $d/conf >/dev/null 2>&1; done
+        old=$(ls $d/logs | grep -c 'app.log.'); gz=$(ls $d/logs | grep -cE '\.(gz|xz|zst|bz2)$')
+        if [ "$small" != 1 ]; then found='it also changes a small file'; else found="more than 10 MB: $(if [ "$old" -gt 0 ]; then echo a new file; else echo nothing; fi), $old old ones, $(if [ "$gz" -ge $((old - 1)) ] && [ "$gz" -gt 0 ]; then echo compressed; else echo not compressed; fi)"; fi
+      else found='no rule for /srv/logs'; fi
+      rm -rf $d
+      echo "$found"
+      [ "$found" = 'more than 10 MB: a new file, 5 old ones, compressed' ]

@@ -1,0 +1,72 @@
+title: Keep the clock right
+domain: Networking
+minutes: 6
+lab: empty
+topics: [time-synchronization]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  The two machines must have the same time. `lab-w1` gives the time, and `lab-cp` asks it.
+  chrony is installed on both, with its default configuration, and `lab-cp` still uses servers of the internet.
+
+  ## Requirements
+
+  - chrony on `lab-w1` answers to the network `10.110.0.0/24`, and to no other. It also answers when it has no other server
+  - chrony on `lab-cp` uses `lab-w1`, and no other server
+  - Both work after a restart
+  - The time zone of `lab-cp` is Lisbon
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix-1.sh
+  - nodes: [lab-cp]
+    script: fix-2.sh
+
+checks:
+  - name: lab-w1 gives the time to the network
+    points: 4
+    node: lab-w1
+    expected: "10.110.0.0/24: allowed, other networks: denied"
+    run: |
+      ask() { if chronyc accheck "$1" 2>/dev/null | grep -q allowed; then echo allowed; else echo denied; fi; }
+      found="10.110.0.0/24: $(ask 10.110.0.11), other networks: $(ask 192.0.2.10)"
+      echo "$found"
+      [ "$found" = '10.110.0.0/24: allowed, other networks: denied' ]
+  - name: lab-cp uses only this server
+    points: 5
+    node: lab-cp
+    expected: "uses lab-w1, other servers: 0, at the start: enabled"
+    run: |
+      chronyc online >/dev/null 2>&1
+      for _ in $(seq 10); do now=$(chronyc -c -n sources 2>/dev/null | awk -F, '$2 == "*" { print $3 }'); [ "$now" = 10.110.0.12 ] && break; sleep 2; done
+      others=$(chronyc -c -n sources 2>/dev/null | awk -F, '$3 != "10.110.0.12"' | wc -l)
+      found="$(if [ "$now" = 10.110.0.12 ]; then echo 'uses lab-w1'; else echo 'does not use lab-w1'; fi), other servers: $others, at the start: $(systemctl is-enabled chrony 2>/dev/null | head -1)"
+      echo "$found"
+      [ "$found" = 'uses lab-w1, other servers: 0, at the start: enabled' ]
+  - name: The time zone is right
+    points: 1
+    node: lab-cp
+    expected: "Europe/Lisbon"
+    run: |
+      found=$(timedatectl show -p Timezone --value)
+      echo "$found"
+      [ "$found" = 'Europe/Lisbon' ]
