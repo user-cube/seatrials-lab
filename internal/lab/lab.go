@@ -213,7 +213,14 @@ func (l *Lab) Up(ctx context.Context, kind string) error {
 	if !keep {
 		return l.Fresh(ctx, kind)
 	}
-	if err := l.plan(stepStart); err != nil {
+	steps, stop, err := l.pause(ctx, true)
+	if err != nil {
+		return err
+	}
+	if err := l.plan(append(steps, stepStart)...); err != nil {
+		return err
+	}
+	if err := stop(); err != nil {
 		return err
 	}
 	l.begin(stepStart.ID)
@@ -256,7 +263,14 @@ func (l *Lab) fresh(ctx context.Context, kind string, extra ...progress.Step) er
 	if err != nil {
 		return err
 	}
-	if err := l.plan(append(steps, extra...)...); err != nil {
+	pause, stop, err := l.pause(ctx, true)
+	if err != nil {
+		return err
+	}
+	if err := l.plan(slices.Concat(pause, steps, extra)...); err != nil {
+		return err
+	}
+	if err := stop(); err != nil {
 		return err
 	}
 	if steps[0].ID == stepRemove.ID {
@@ -277,7 +291,7 @@ func (l *Lab) fresh(ctx context.Context, kind string, extra ...progress.Step) er
 	}
 	if kind == task.LabCluster {
 		l.begin(stepWait.ID)
-		if err := l.waitCluster(ctx); err != nil {
+		if err := l.waitCluster(ctx, controlPlane); err != nil {
 			return err
 		}
 		if err := l.done(); err != nil {
@@ -360,8 +374,8 @@ func (l *Lab) boot(ctx context.Context, kind string) error {
 	return l.Lima.StartAll(ctx, Nodes)
 }
 
-func (l *Lab) waitCluster(ctx context.Context) error {
-	_, err := l.output(ctx, controlPlane, waitScript, func(line string) {
+func (l *Lab) waitCluster(ctx context.Context, node string) error {
+	_, err := l.output(ctx, node, waitScript, func(line string) {
 		var ready, total int
 		if n, _ := fmt.Sscanf(line, "@count %d %d", &ready, &total); n == 2 && total > 0 {
 			l.Progress.Count(ready, total)
@@ -376,7 +390,7 @@ func (l *Lab) waitCluster(ctx context.Context) error {
 func (l *Lab) output(ctx context.Context, node, body string, line func(string), env ...string) (string, error) {
 	log := &lineWriter{line: line}
 	env = append(env, "K8S_MINOR="+K8sMinor, "CALICO_VERSION="+CalicoVersion)
-	if node == controlPlane {
+	if node == controlPlane || node == openFirst {
 		env = append(env, "KUBECONFIG=/etc/kubernetes/admin.conf")
 	}
 	out, err := l.Lima.Script(ctx, node, body, env, log)
@@ -443,12 +457,15 @@ func (l *Lab) runSteps(ctx context.Context, steps []task.Step, detail func(strin
 func (l *Lab) fingerprint(kind string) (string, error) {
 	h := sha256.New()
 	h.Write(nodeTemplate)
-	if kind == task.LabCluster {
+	if kind != task.LabEmpty {
 		t, err := l.Task(clusterTask)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprint(h, K8sMinor, CalicoVersion, t.Solution)
+		if kind == nodeBase {
+			fmt.Fprint(h, openImagesScript)
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:16], nil
 }
@@ -568,7 +585,7 @@ func (l *Lab) buildCluster(ctx context.Context) error {
 		return err
 	}
 	l.begin(stepSettle.ID)
-	if err := l.waitCluster(ctx); err != nil {
+	if err := l.waitCluster(ctx, controlPlane); err != nil {
 		return err
 	}
 	if err := l.done(); err != nil {
@@ -780,8 +797,10 @@ func (l *Lab) Delete(ctx context.Context) error {
 
 // SyncKubeconfig copies the admin kubeconfig of the lab to the host. Without a
 // cluster there is no file, so kubectl can not reach a cluster by mistake.
-func (l *Lab) SyncKubeconfig(ctx context.Context) error {
-	out, err := l.output(ctx, controlPlane, "if [ -f /etc/kubernetes/admin.conf ]; then cat /etc/kubernetes/admin.conf; fi", nil)
+func (l *Lab) SyncKubeconfig(ctx context.Context) error { return l.syncFrom(ctx, controlPlane) }
+
+func (l *Lab) syncFrom(ctx context.Context, node string) error {
+	out, err := l.output(ctx, node, "if [ -f /etc/kubernetes/admin.conf ]; then cat /etc/kubernetes/admin.conf; fi", nil)
 	if err != nil {
 		return err
 	}

@@ -44,6 +44,26 @@ Ten tasks, one clock, and no help until the end:
 seatrials cka --exam
 ```
 
+## Open labs
+
+Your own machines, without a task. This asks what you want:
+
+```bash
+seatrials open
+```
+
+- **Nodes:** 1, 3 or 5 masters, and up to 10 workers. With more than one master, there is a load balancer too.
+- **Cluster:** ready to use, or empty machines to create it yourself with `kubeadm`.
+- **Tools:** the ones of an exam, such as Falco and Trivy for the CKS, or your own choice.
+
+You can also say it all in one command:
+
+```bash
+seatrials open --masters 3 --workers 2 --tools cks,helm
+```
+
+A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has the details.
+
 ## More
 
 - [The guide](docs/guide.md): how the mock exam works, `kubectl` from your computer, disk space and settings

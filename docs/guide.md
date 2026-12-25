@@ -45,6 +45,36 @@ In the real exam, the browser opens only a few sites. Press `d` in a task to see
 - If you close the view, the same command continues the exam. The clock of a task that you started keeps running.
 - The tool keeps the VMs of a task that you leave, up to 9 GB for each task, and deletes them at the end. With `--one-way` it keeps none, and you can not go back.
 
+## Open labs
+
+An open lab has no task: you choose the nodes, and do what you want with them.
+
+| Command | What you get |
+|---|---|
+| `seatrials open` | A screen to choose, or the open lab that you already have |
+| `seatrials open --masters 1 --workers 0` | One master that also runs your Pods |
+| `seatrials open --masters 3 --workers 2` | A cluster with a load balancer in front of its three masters |
+| `seatrials open --masters 1 --workers 1 --empty` | Clean machines, to create the cluster yourself |
+| `seatrials open --masters 1 --workers 1 --tools cks` | A cluster with the tools of an exam |
+| `seatrials open --masters 1 --workers 1 --tools falco,helm` | A cluster with the tools that you choose |
+| `seatrials open --new` | A clean lab in the place of the one that you have |
+| `seatrials open --delete` | Deletes the open lab, and nothing else |
+
+- The nodes are `open-cp1`, `open-cp2`, `open-w1` and so on. With more than one master there is also `open-lb`, the load balancer. Open a shell with `seatrials ssh open-cp1`.
+- You can have 1, 3 or 5 masters, and up to 10 workers. Each node uses up to 2 GB of memory, and the tool asks you first when they need too much of your computer.
+- You have one open lab at a time, and it is not the lab of the tasks. When you start a task, the open lab stops and keeps your work. `seatrials open` brings it back.
+- `--tools` takes exams, tools or both, such as `cks,helm`. The lab takes longer to create:
+
+  | Exam | Tools |
+  |---|---|
+  | `cka`, `ckad` | Helm, metrics-server, a default StorageClass, and Traefik for Ingress and the Gateway API, in the port 30080 of every node |
+  | `cks` | Falco, gVisor (the RuntimeClass `gvisor`), kube-bench, Trivy and bom |
+  | `ckne` | Cilium with Hubble in the place of Calico, Istio, and the Gateway API. The programs `cilium` and `istioctl` |
+
+  One by one: `cilium`, `helm`, `metrics-server`, `storage`, `gateway-api`, `traefik`, `istio`, `falco`, `gvisor`, `kube-bench`, `trivy` and `bom`.
+
+- With `--empty` and more than one master, `open-lb` is also a clean machine: the load balancer is part of the work.
+
 ## Use kubectl from your computer
 
 This points `kubectl` to the lab, only in that terminal:
@@ -57,9 +87,9 @@ eval "$(seatrials env)"
 
 | Command | What it does |
 |---|---|
-| `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts them again |
-| `seatrials reset` | Replace the lab with a clean one |
-| `seatrials delete` | Delete every VM of the tool. Your best results stay |
+| `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts the lab of the tasks again, and `seatrials open` the open lab |
+| `seatrials reset` | Replace the lab of the tasks with a clean one |
+| `seatrials delete` | Delete every VM of the tool, also the ones of the open lab. Your best results stay |
 
 ## Files and settings
 

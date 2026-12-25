@@ -145,7 +145,7 @@ func root() *cobra.Command {
 	cmd.SetVersionTemplate("{{.Version}}\n")
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
-		sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
+		openCmd(), sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
 	// Every exam has its own command. An error here shows in the commands that
 	// read the tasks.
 	if exams, err := task.Exams(tasks.FS); err == nil {
@@ -400,18 +400,30 @@ func solutionCmd() *cobra.Command {
 func sshCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "ssh <node> [command...]", Short: "Open a shell in a node: " + strings.Join(lab.Nodes, ", "),
-		Args: cobra.MinimumNArgs(1), ValidArgs: lab.Nodes, DisableFlagsInUseLine: true,
+		Args: cobra.MinimumNArgs(1), DisableFlagsInUseLine: true,
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			l, err := newLab()
+			if err != nil || len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			names, _ := l.Reachable()
+			return names, cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(_ *cobra.Command, args []string) error {
 			l, err := newLab()
 			if err != nil {
 				return err
 			}
-			for _, n := range lab.Nodes {
+			names, err := l.Reachable()
+			if err != nil {
+				return err
+			}
+			for _, n := range names {
 				if n == args[0] {
 					return l.Lima.Shell(n, args[1:])
 				}
 			}
-			return fmt.Errorf("there is no node %q: use %s", args[0], strings.Join(lab.Nodes, " or "))
+			return fmt.Errorf("there is no node %q: use %s", args[0], strings.Join(names, " or "))
 		},
 	}
 	// Flags after the node belong to the command that runs there.
@@ -589,7 +601,7 @@ func deleteCmd() *cobra.Command {
 		Use: "delete", Short: "Delete every VM of this tool", Args: cobra.NoArgs,
 		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
 			if !yes {
-				if err := confirm("Delete the lab VMs and the saved cluster? The next start takes a few minutes."); err != nil {
+				if err := confirm("Delete the lab VMs, your open lab and the saved cluster? The next start takes a few minutes."); err != nil {
 					return err
 				}
 			}
@@ -673,7 +685,7 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		dir, err := folder()
 		switch cmd.Name() {
-		case "list", "start", "view", "check", "solution", "up", "version":
+		case "list", "start", "view", "check", "solution", "up", "open", "version":
 		default:
 			if cmd.Annotations[examKey] == "" {
 				return

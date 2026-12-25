@@ -149,9 +149,9 @@ func (c Client) Stop(ctx context.Context, name string) error {
 	return err
 }
 
-// Clone copies a stopped VM.
-func (c Client) Clone(ctx context.Context, from, to string) error {
-	return c.run(ctx, "clone", "--tty=false", from, to)
+// Clone copies a stopped VM. The options change the settings of the copy.
+func (c Client) Clone(ctx context.Context, from, to string, options ...string) error {
+	return c.run(ctx, append([]string{"clone", "--tty=false", from, to}, options...)...)
 }
 
 // Rename gives another name to a stopped VM.
