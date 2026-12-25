@@ -1,0 +1,89 @@
+title: Create a cluster with two control plane nodes
+domain: Cluster Architecture, Installation and Configuration
+minutes: 20
+lab: cluster
+topics: [high-availability, clusters-with-kubeadm]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  | Node | Address |
+  |---|---|
+  | `lab-cp` | 10.110.0.11 |
+  | `lab-w1` | 10.110.0.12 |
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  `containerd`, `kubeadm`, `kubelet` and `kubectl` are installed on both nodes,
+  and there is no cluster. Create one with `kubeadm`, where both nodes are
+  control plane nodes.
+
+  ## Requirements
+
+  - Every node reaches the control plane at `k8s-api.lab:6443`, and not at the address of one node
+  - `lab-cp` and `lab-w1` are both control plane nodes, and each one runs its own API server and etcd
+  - Each API server advertises the address of its node, from the table
+  - The Pod network uses the range **10.244.0.0/16**
+  - A network plugin of your choice, so that both nodes are `Ready`
+
+  ## Good to know
+
+  - `k8s-api.lab` is already in `/etc/hosts` of both nodes. It has the address of `lab-cp`, because this lab has no load balancer
+
+setup:
+  - nodes: [lab-w1]
+    script: setup.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: init.sh
+  - nodes: [lab-w1]
+    script: join.sh
+
+checks:
+  - name: The cluster uses the address k8s-api.lab:6443
+    points: 3
+    node: lab-cp
+    expected: k8s-api.lab:6443
+    run: |
+      s=$(kubectl get configmap kubeadm-config -n kube-system -o jsonpath='{.data.ClusterConfiguration}' 2>/dev/null | awk '$1 == "controlPlaneEndpoint:" { print $2 }')
+      echo "${s:-no common address}"
+      [ "$s" = k8s-api.lab:6443 ]
+  - name: Both nodes are control plane nodes, and Ready
+    points: 3
+    node: lab-cp
+    expected: 2 of 2 control plane nodes Ready
+    run: |
+      s=$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null) || { echo 'kubectl gets no answer'; exit 1; }
+      n=$(grep -c True <<< "$s")
+      echo "$n of 2 control plane nodes Ready"
+      [ "$n" = 2 ]
+  - name: Each node has its own etcd
+    points: 2
+    node: lab-cp
+    expected: 2 of 2 etcd Pods ready
+    run: |
+      s=$(kubectl get pods -n kube-system -l component=etcd -o jsonpath='{range .items[*]}{.status.containerStatuses[0].ready}{"\n"}{end}' 2>/dev/null) || { echo 'kubectl gets no answer'; exit 1; }
+      n=$(grep -c true <<< "$s")
+      echo "$n of 2 etcd Pods ready"
+      [ "$n" = 2 ]
+  - name: The API servers advertise the addresses of both nodes
+    points: 2
+    node: lab-cp
+    expected: 10.110.0.11 10.110.0.12
+    run: |
+      s=$(kubectl get endpointslice kubernetes -n default -o jsonpath='{range .endpoints[*]}{.addresses[0]}{"\n"}{end}' 2>/dev/null | sort | xargs)
+      echo "${s:-no address}"
+      [ "$s" = '10.110.0.11 10.110.0.12' ]

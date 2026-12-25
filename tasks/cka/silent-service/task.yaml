@@ -1,0 +1,56 @@
+title: Repair a new Service that does not answer
+domain: Troubleshooting
+minutes: 10
+lab: cluster
+topics: [network-problems, services, container-logs]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Someone deployed the application `orders` in the namespace `shop` today. Its
+  Pod is ready, but nobody can reach it by its Service. The application `web`,
+  which is older, still works.
+
+  Find the cause and repair it.
+
+  ## Requirements
+
+  - The Service `orders` answers to the Pods of the cluster
+  - Any Service that someone creates from now on works too
+  - Do not change the applications or their Services
+
+  ## Good to know
+
+  - Test from inside a Pod: `kubectl exec -n shop deploy/web -- wget -qO- -T 3 orders`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Service orders answers
+    points: 4
+    node: lab-cp
+    expected: http://orders answers
+    run: |
+      if kubectl exec -n shop deploy/web -- wget -qO /dev/null -T 3 http://orders 2>/dev/null; then echo 'http://orders answers'; else echo 'http://orders does not answer'; exit 1; fi
+  - name: Every node learns about new Services
+    points: 4
+    node: lab-cp
+    expected: kube-proxy ready on 2 of 2 nodes
+    run: |
+      s=$(kubectl get daemonset kube-proxy -n kube-system -o jsonpath='{.status.numberReady}') || exit 1
+      echo "kube-proxy ready on $s of 2 nodes"
+      [ "$s" = 2 ]

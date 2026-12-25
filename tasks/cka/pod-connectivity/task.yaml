@@ -1,0 +1,75 @@
+title: Repair the network between the Pods of two nodes
+domain: Services and Networking
+minutes: 10
+lab: cluster
+topics: [pod-networking, network-problems, prepare-the-nodes]
+
+statement: |
+  ## Nodes
+
+  `kubectl` works on `lab-cp`, also as `k`:
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  You can also work on `lab-w1`. You can use `sudo` without a password on both:
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  Since the last maintenance, the Pods of one node do not reach the Pods of the
+  other. In the namespace `shop`, the Pod of `client` runs on `lab-cp` and the
+  Pod of `api` on `lab-w1`. Both nodes are `Ready`, and both Pods too.
+
+  Find the cause and repair it.
+
+  ## Requirements
+
+  - The Pod of `client` reaches the Pod of `api`, by its address and by the Service `api`
+  - The files of the node have the repair too, so it does not come undone when Linux loads them again
+  - Do not move the Pods to another node, and do not change the network plugin
+
+  ## Good to know
+
+  - Test from inside a Pod: `kubectl exec -n shop deploy/client -- wget -qO- -T 3 api`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: break.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix.sh
+
+checks:
+  - name: The Pod of client reaches the Pod of api on the other node
+    points: 4
+    node: lab-cp
+    expected: from lab-cp to lab-w1, open
+    run: |
+      get() { kubectl get pods -n shop -l "app=$1" --field-selector=status.phase=Running -o jsonpath="{.items[0]$2}"; }
+      from=$(get client .spec.nodeName) && to=$(get api .spec.nodeName) && ip=$(get api .status.podIP) || exit 1
+      if kubectl exec -n shop deploy/client -- wget -qO /dev/null -T 3 "http://$ip" 2>/dev/null; then s=open; else s=blocked; fi
+      echo "from $from to $to, $s"
+      [ "$from $to $s" = 'lab-cp lab-w1 open' ]
+  - name: The Service api answers
+    points: 2
+    node: lab-cp
+    expected: http://api answers
+    run: |
+      if kubectl exec -n shop deploy/client -- wget -qO /dev/null -T 3 http://api 2>/dev/null; then echo 'http://api answers'; else echo 'http://api does not answer'; exit 1; fi
+  - name: The files of the node have the repair
+    points: 2
+    node: lab-w1
+    expected: net.ipv4.ip_forward is 1 now, and 1 in the files
+    run: |
+      now=$(sysctl -n net.ipv4.ip_forward)
+      files=$(systemd-analyze cat-config sysctl.d | sed -n 's/^[[:space:]]*-\{0,1\}net[./]ipv4[./]ip_forward[[:space:]]*=[[:space:]]*//p' | tail -1)
+      echo "net.ipv4.ip_forward is $now now, and ${files:-0} in the files"
+      [ "$now" = 1 ] && [ "$files" = 1 ]

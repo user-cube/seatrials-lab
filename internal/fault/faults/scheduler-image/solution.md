@@ -5,7 +5,7 @@ The manifest of `kube-scheduler` had an image that does not exist, with `-1` at 
 1. A `Pending` Pod without events means that nobody looked at it:
 
 ```bash
-kubectl describe pods -n tidepool
+kubectl describe pods -n tidepool --show-events
 kubectl get pods -n kube-system
 kubectl describe pod kube-scheduler-open-cp1 -n kube-system
 ```

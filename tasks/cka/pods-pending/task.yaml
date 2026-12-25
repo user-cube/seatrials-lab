@@ -1,0 +1,57 @@
+title: Make room for an application that does not fit
+domain: Troubleshooting
+minutes: 8
+lab: cluster
+topics: [resource-usage, pod-scheduling]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The two Pods of the Deployment `checkout` in the namespace `shop` stay
+  `Pending`. `lab-w1` is the only worker, and it is almost idle.
+
+  Find out what stops them, and make room for them.
+
+  ## Requirements
+
+  - The Deployment `checkout` has 2 Pods ready. Do not change it
+  - No other application loses a Pod: each Deployment keeps its number of replicas, all ready
+  - The application that reserves too much still asks for some CPU: at most `100m` in each Pod
+  - The Pods do not run on `lab-cp`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Deployment checkout has 2 Pods ready
+    points: 4
+    node: lab-cp
+    expected: 2 of 2 Pods ready on lab-w1, Deployment unchanged
+    run: |
+      n=$(kubectl get pods -n shop -l app=checkout --field-selector=spec.nodeName=lab-w1 -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -c True)
+      cpu=$(kubectl get deployment checkout -n shop -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].resources.requests.cpu}')
+      if [ "$cpu" = '2 300m' ]; then same=unchanged; else same=changed; fi
+      echo "$n of 2 Pods ready on lab-w1, Deployment $same"
+      [ "$n $same" = '2 unchanged' ]
+  - name: The other application runs, and reserves only what it needs
+    points: 4
+    node: lab-cp
+    expected: 2 of 2 Pods of report ready, and each one asks for 1m to 100m
+    run: |
+      ready=$(kubectl get deployment report -n batch -o jsonpath='{.status.readyReplicas}') || exit 1
+      cpu=$(kubectl get deployment report -n batch -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')
+      echo "${ready:-0} of 2 Pods of report ready, and each one asks for ${cpu:-nothing}"
+      [[ $cpu == *m ]] && [ "$ready" = 2 ] && [ "${cpu%m}" -ge 1 ] && [ "${cpu%m}" -le 100 ]
