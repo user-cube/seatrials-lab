@@ -22,7 +22,7 @@ cd "$LIMA_HOME" || exit 1
 case "$1" in
 list) for f in */status; do [ -f "$f" ] && printf '{"name":"%s","status":"%s"}\n' "${f%/status}" "$(cat "$f")"; done; exit 0 ;;
 create) mkdir -p "$4" && printf Stopped > "$4/status" ;;
-clone) [ "$(cat "$3/status")" = Stopped ] && mkdir "$4" && printf Stopped > "$4/status" && echo "$*" > "$4/clone" ;;
+clone) [ "$(cat "$3/status")" = Stopped ] && mkdir "$4" && printf Stopped > "$4/status" && echo "$*" > "$4/clone" && { [ ! -f "$3/work" ] || cp "$3/work" "$4/work"; } ;;
 rename) mv "$3" "$4" ;;
 stop) printf Stopped > "$2/status" ;;
 start) printf Running > "$3/status" ;;
@@ -48,7 +48,13 @@ func newOpenTest(t *testing.T) *Lab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &Lab{Lima: lima.Client{Home: t.TempDir()}, Store: state.Store{Dir: t.TempDir()}, Tasks: all, Progress: quiet{}}
+	// The usual folder for tests is too long for the name of a save.
+	home, err := os.MkdirTemp("/tmp", "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	l := &Lab{Lima: lima.Client{Home: home}, Store: state.Store{Dir: t.TempDir()}, Tasks: all, Progress: quiet{}}
 	network := filepath.Join(l.Lima.Home, "_networks", "user-v2")
 	if err := os.MkdirAll(network, 0o755); err != nil {
 		t.Fatal(err)

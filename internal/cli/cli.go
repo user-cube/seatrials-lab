@@ -601,7 +601,7 @@ func deleteCmd() *cobra.Command {
 		Use: "delete", Short: "Delete every VM of this tool", Args: cobra.NoArgs,
 		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
 			if !yes {
-				if err := confirm("Delete the lab VMs, your open lab and the saved cluster? The next start takes a few minutes."); err != nil {
+				if err := confirm("Delete the lab VMs, your open lab with its saves, and the saved cluster? The next start takes a few minutes."); err != nil {
 					return err
 				}
 			}

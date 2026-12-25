@@ -62,6 +62,16 @@ You can also say it all in one command:
 seatrials open --masters 3 --workers 2 --tools cks,helm
 ```
 
+Before something risky, keep a copy and go back to it later:
+
+```bash
+seatrials open --save before-upgrade
+```
+
+```bash
+seatrials open --restore before-upgrade
+```
+
 A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has the details.
 
 ## More

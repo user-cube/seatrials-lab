@@ -22,6 +22,8 @@ type State struct {
 	Task  *Attempt          `json:"task,omitempty"`
 	// Open is the lab without a task, next to the one of the tasks.
 	Open *Open `json:"open,omitempty"`
+	// Saves are the copies of the open lab that the user made, by name.
+	Saves map[string]*Save `json:"saves,omitempty"`
 	// Exam is the mock exam in progress, or the last one that ended.
 	Exam *Exam `json:"exam,omitempty"`
 	// Best keeps the best result of each task.
@@ -40,6 +42,12 @@ type Open struct {
 	Tools string `json:"tools,omitempty"`
 	// Ready is false until every VM is complete.
 	Ready bool `json:"ready,omitempty"`
+}
+
+// Save is a copy of the open lab, to go back to.
+type Save struct {
+	Open Open      `json:"open"`
+	At   time.Time `json:"at"`
 }
 
 // Same is true when both have the same nodes.

@@ -258,6 +258,7 @@ func OpenReport(o *state.Open) string {
 		{"kubectl on your computer", `eval "$(seatrials env)"`},
 		{"Stop, and keep your work", "seatrials down"},
 		{"Start again", "seatrials open"},
+		{"Keep a copy to go back to", "seatrials open --save before-upgrade"},
 		{"Choose other nodes", "seatrials open --new"},
 	} {
 		if o.Empty && strings.HasPrefix(row[0], "kubectl") {
