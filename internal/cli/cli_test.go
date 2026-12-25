@@ -89,3 +89,14 @@ func TestEveryExamHasACommand(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenRefusesWhatItCanNotDo(t *testing.T) {
+	t.Setenv("SEATRIALS_HOME", t.TempDir())
+	for _, args := range [][]string{{"--masters", "2"}, {"--workers", "11"}, {"--tools", "kcna"}, {"--tools", "cks", "--empty"}, {"--delete", "--new"}, {"--delete", "--masters", "3"}, {"extra"}} {
+		cmd := root()
+		cmd.SetArgs(append([]string{"open"}, args...))
+		if cmd.Execute() == nil {
+			t.Errorf("%q works", args)
+		}
+	}
+}

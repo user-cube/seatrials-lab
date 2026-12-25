@@ -20,12 +20,31 @@ type State struct {
 	// Bases maps each finished base image to the fingerprint of its sources.
 	Bases map[string]string `json:"bases,omitempty"`
 	Task  *Attempt          `json:"task,omitempty"`
+	// Open is the lab without a task, next to the one of the tasks.
+	Open *Open `json:"open,omitempty"`
 	// Exam is the mock exam in progress, or the last one that ended.
 	Exam *Exam `json:"exam,omitempty"`
 	// Best keeps the best result of each task.
 	Best map[string]Best `json:"best,omitempty"`
 	// Seconds is how long each step of the setup took the last time.
 	Seconds map[string]float64 `json:"seconds,omitempty"`
+}
+
+// Open is a lab that the user shapes: a number of nodes, with a cluster or
+// without one.
+type Open struct {
+	Masters int  `json:"masters"`
+	Workers int  `json:"workers"`
+	Empty   bool `json:"empty,omitempty"`
+	// Tools lists the tools that the cluster has, such as "helm,falco".
+	Tools string `json:"tools,omitempty"`
+	// Ready is false until every VM is complete.
+	Ready bool `json:"ready,omitempty"`
+}
+
+// Same is true when both have the same nodes.
+func (o *Open) Same(other *Open) bool {
+	return o.Masters == other.Masters && o.Workers == other.Workers && o.Empty == other.Empty && o.Tools == other.Tools
 }
 
 // Best is the best result of a task.
