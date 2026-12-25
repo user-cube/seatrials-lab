@@ -11,6 +11,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark v1.8.5
+	github.com/yuin/goldmark/v2 v2.2.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 
