@@ -3,7 +3,8 @@
 set -eo pipefail
 key=$(kubeadm certs certificate-key)
 args=(--apiserver-advertise-address="$NODE_IP" --pod-network-cidr=10.244.0.0/16)
-if [ -n "$ENDPOINT" ]; then args+=(--control-plane-endpoint="$ENDPOINT" --upload-certs --certificate-key="$key"); fi
+# Cilium uses the address of the load balancer, so the certificate has it too.
+if [ -n "$ENDPOINT" ]; then args+=(--control-plane-endpoint="$ENDPOINT" --apiserver-cert-extra-sans="$API" --upload-certs --certificate-key="$key"); fi
 kubeadm init "${args[@]}" >&2
 if [ "$NETWORK" = calico ]; then
   kubectl apply -f /etc/kubernetes/calico.yaml >&2

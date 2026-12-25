@@ -529,7 +529,7 @@ func (l *Lab) openCluster(ctx context.Context, o *state.Open, nodes []OpenNode) 
 			return err
 		}
 	}
-	out, err := l.output(ctx, openFirst, openInitScript, nil, "NODE_IP="+masters[0].Address, "ENDPOINT="+address, "NETWORK="+network)
+	out, err := l.output(ctx, openFirst, openInitScript, nil, "NODE_IP="+masters[0].Address, "ENDPOINT="+address, "API="+nodes[0].Address, "NETWORK="+network)
 	if err != nil {
 		return err
 	}
