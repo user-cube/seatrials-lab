@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -109,5 +111,41 @@ func TestOpenRefusesWhatItCanNotDo(t *testing.T) {
 		if cmd.Execute() == nil {
 			t.Errorf("%q works", args)
 		}
+	}
+}
+
+func TestResultsForTheWebsite(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	t.Setenv("SEATRIALS_HOME", store.Dir)
+	t.Chdir(t.TempDir())
+	run := func(args ...string) error {
+		cmd := root()
+		cmd.SetArgs(append([]string{"results"}, args...))
+		return cmd.Execute()
+	}
+	if run() == nil {
+		t.Error("it saves a file without results")
+	}
+	if err := store.Save(&state.State{Best: map[string]state.Best{"app-start": {Points: 1, Total: 8, Seconds: 90}}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time replaces the file
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text, err := os.ReadFile(resultsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got results
+	if err := json.Unmarshal(text, &got); err != nil || got.App != "seatrials-lab" || got.Version != 1 || got.Tasks["app-start"].Points != 1 {
+		t.Errorf("got %s, %v", text, err)
+	}
+	if err := os.WriteFile("mine.json", []byte(`{"app":"mine"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if run("mine.json") == nil {
+		t.Error("it writes over a file of the user")
 	}
 }

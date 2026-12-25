@@ -86,6 +86,9 @@ type Best struct {
 	Points  int     `json:"points"`
 	Total   int     `json:"total"`
 	Seconds float64 `json:"seconds"`
+	// At is when the user last checked the task, also when that result was not
+	// better. Results from older versions do not have it.
+	At *time.Time `json:"at,omitempty"`
 }
 
 // Solved is true when every check passed.
@@ -95,10 +98,12 @@ func (b Best) Solved() bool { return b.Total > 0 && b.Points == b.Total }
 // the same points in less time.
 func (s *State) Keep(a *Attempt) {
 	points, total := Score(a.Results)
-	next := Best{Points: points, Total: total, Seconds: a.Elapsed(time.Now()).Seconds()}
+	now := time.Now().UTC().Truncate(time.Second)
+	next := Best{Points: points, Total: total, Seconds: a.Elapsed(time.Now()).Seconds(), At: &now}
 	old, ok := s.Best[a.ID]
 	if ok && old.Total == total && (old.Points > points || old.Points == points && old.Seconds <= next.Seconds) {
-		return
+		old.At = &now
+		next = old
 	}
 	if s.Best == nil {
 		s.Best = map[string]Best{}

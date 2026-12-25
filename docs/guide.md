@@ -22,6 +22,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 - `seatrials start <task>` starts a task by its name, without the list.
 - You can check a task as many times as you want. You get points for each part that is right.
 - Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
+- `seatrials results` saves your best results in a file. Import it on [the website](https://seatrials.ruicoelho.dev), in the page of your exam, to see your weakest domains and what to practice next.
 - `seatrials reset --progress` deletes your best results.
 
 ## What you can open
