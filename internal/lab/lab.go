@@ -389,7 +389,8 @@ func (l *Lab) waitCluster(ctx context.Context, node string) error {
 // line gets the log while the script runs, and it can be nil.
 func (l *Lab) output(ctx context.Context, node, body string, line func(string), env ...string) (string, error) {
 	log := &lineWriter{line: line}
-	env = append(env, "K8S_MINOR="+K8sMinor, "CALICO_VERSION="+CalicoVersion)
+	// The last value wins, so a caller can choose another version.
+	env = append([]string{"K8S_MINOR=" + K8sMinor, "CALICO_VERSION=" + CalicoVersion}, env...)
 	if node == controlPlane || node == openFirst {
 		env = append(env, "KUBECONFIG=/etc/kubernetes/admin.conf")
 	}
@@ -462,8 +463,13 @@ func (l *Lab) fingerprint(kind string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprint(h, K8sMinor, CalicoVersion, t.Solution)
-		if kind == nodeBase {
+		version := K8sMinor
+		node, isNode := strings.CutPrefix(kind, nodeBase)
+		if isNode && node != "" {
+			version = strings.TrimPrefix(node, "-")
+		}
+		fmt.Fprint(h, version, CalicoVersion, t.Solution)
+		if isNode {
 			fmt.Fprint(h, openImagesScript)
 		}
 	}

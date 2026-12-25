@@ -2,7 +2,8 @@
 # joins a node, and the key that a control plane node also needs.
 set -eo pipefail
 key=$(kubeadm certs certificate-key)
-args=(--apiserver-advertise-address="$NODE_IP" --pod-network-cidr=10.244.0.0/16)
+# Without the version, kubeadm asks the internet for the newest one.
+args=(--kubernetes-version="$(kubeadm version -o short)" --apiserver-advertise-address="$NODE_IP" --pod-network-cidr=10.244.0.0/16)
 # Cilium uses the address of the load balancer, so the certificate has it too.
 if [ -n "$ENDPOINT" ]; then args+=(--control-plane-endpoint="$ENDPOINT" --apiserver-cert-extra-sans="$API" --upload-certs --certificate-key="$key"); fi
 kubeadm init "${args[@]}" >&2

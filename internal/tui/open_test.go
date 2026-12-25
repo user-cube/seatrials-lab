@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/state"
 )
 
@@ -39,7 +40,15 @@ func TestOpenForm(t *testing.T) {
 	press(tea.KeyLeft, tea.KeyLeft, tea.KeyDown, tea.KeyLeft, tea.KeyLeft)
 	shows("Masters     1", "▌ Workers   ‹ 0 ›", "1 VM · 2 GB")
 	// The tools need a cluster.
-	press(tea.KeyDown, tea.KeyDown, tea.KeyRight)
+	press(tea.KeyDown, tea.KeyDown)
+	shows("▌ Version   ‹ " + lab.K8sMinor + " ›")
+	press(tea.KeyLeft, tea.KeyLeft, tea.KeyLeft)
+	shows("‹ " + lab.Versions[2] + " ›")
+	press(tea.KeyRight)
+	if got := m.(openModel).open.Version; got != lab.Versions[1] {
+		t.Errorf("the version is %q", got)
+	}
+	press(tea.KeyDown, tea.KeyRight)
 	shows("▌ Tools     ‹ CKA, CKAD ›", "Helm, metrics-server")
 	press(tea.KeyRight, tea.KeyRight)
 	shows("‹ CKNE ›", "Cilium, Gateway API, Istio")
@@ -57,10 +66,10 @@ func TestOpenForm(t *testing.T) {
 	if got := m.(openModel).open.Tools; got != "helm,istio" {
 		t.Errorf("without the Gateway API: %q", got)
 	}
-	press(tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyRight)
-	shows("▌ Cluster   ‹ none, I create it ›", "Tools       none", "They need a cluster")
-	press(tea.KeyDown, tea.KeyRight)
-	shows("‹ none ›")
+	press(tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	shows("▌ Cluster   ‹ none, I create it ›", "Version     none", "Tools       none", "They need a cluster")
+	press(tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight)
+	shows("▌ Tools     ‹ none ›")
 	if cmd := press(tea.KeyEnter); cmd == nil || !m.(openModel).chosen || m.(openModel).open != (state.Open{Masters: 1, Empty: true}) {
 		t.Errorf("enter chooses %+v", m)
 	}
@@ -75,6 +84,12 @@ func TestOpenReport(t *testing.T) {
 		if !strings.Contains(out, w) {
 			t.Errorf("%q is missing in:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "Created with") {
+		t.Errorf("the usual version is not news:\n%s", out)
+	}
+	if out := ansi.Strip(OpenReport(&state.Open{Masters: 1, Version: lab.Versions[1]})); !strings.Contains(out, "Created with Kubernetes "+lab.Versions[1]) {
+		t.Errorf("an older version says:\n%s", out)
 	}
 	if out := ansi.Strip(OpenReport(&state.Open{Masters: 1, Empty: true})); strings.Contains(out, "ready") || !strings.Contains(out, "without Kubernetes") {
 		t.Errorf("an empty lab says:\n%s", out)

@@ -34,10 +34,9 @@ const (
 	openBalancer = openPrefix + "lb"
 	// nodeBase is a kind of base with one VM: a node with the packages and the
 	// images of Kubernetes, before kubeadm runs.
-	nodeBase     = "node"
-	nodeBaseName = "base-" + nodeBase
-	nodeMemory   = 2
-	lbMemory     = 1
+	nodeBase   = "node"
+	nodeMemory = 2
+	lbMemory   = 1
 )
 
 //go:embed open-node.sh
@@ -84,6 +83,36 @@ func OpenNodes(o *state.Open) []OpenNode {
 	return nodes
 }
 
+// Versions are the minor versions of Kubernetes for an open lab, the newest
+// first: the one of the tasks, and the two before it, which still get fixes.
+var Versions = func() []string {
+	major, minor, _ := strings.Cut(K8sMinor, ".")
+	n, _ := strconv.Atoi(minor)
+	return []string{K8sMinor, fmt.Sprintf("%s.%d", major, n-1), fmt.Sprintf("%s.%d", major, n-2)}
+}()
+
+// ParseVersion reads a version of the user, such as 1.36 or v1.36.
+func ParseVersion(version string) (string, error) {
+	if version == "" {
+		return K8sMinor, nil
+	}
+	if v := strings.TrimPrefix(version, "v"); slices.Contains(Versions, v) {
+		return v, nil
+	}
+	return "", fmt.Errorf("there is no Kubernetes %q here: use %s", version, strings.Join(Versions, ", "))
+}
+
+// nodeKind is the base for the nodes of a version. Each version has its own,
+// and the usual one has the short name.
+func nodeKind(version string) string {
+	if version == K8sMinor {
+		return nodeBase
+	}
+	return nodeBase + "-" + version
+}
+
+func nodeBaseVM(version string) string { return "base-" + nodeKind(version) }
+
 // ValidOpen explains what is wrong with the number of nodes.
 func ValidOpen(o *state.Open) error {
 	if o.Masters < 1 || o.Masters > MaxMasters || o.Masters%2 == 0 {
@@ -94,6 +123,9 @@ func ValidOpen(o *state.Open) error {
 	}
 	if o.Tools != "" && o.Empty {
 		return errors.New("the tools need a cluster: use --tools without --empty")
+	}
+	if o.Version != "" && o.Empty {
+		return errors.New("with --empty you install Kubernetes yourself: use --kubernetes without it")
 	}
 	return nil
 }
@@ -128,7 +160,7 @@ func TooMuch(o *state.Open, host int) bool { return host > 0 && 3*OpenMemory(o) 
 
 var (
 	stepPause    = progress.Step{ID: "pause", Title: "Stop the VMs of the other lab", Estimate: 5 * time.Second}
-	stepNode     = progress.Step{ID: "open-node", Title: "Prepare a node with Kubernetes " + K8sMinor, Estimate: 90 * time.Second}
+	stepNode     = progress.Step{ID: "open-node", Estimate: 90 * time.Second}
 	stepOpenVMs  = progress.Step{ID: "open-vms", Estimate: 20 * time.Second}
 	stepOpenInit = progress.Step{ID: "open-init", Title: "Create the cluster", Estimate: 40 * time.Second}
 	stepTools    = progress.Step{ID: "open-tools", Estimate: 60 * time.Second}
@@ -254,6 +286,16 @@ func (l *Lab) OpenNew(ctx context.Context, o *state.Open) error {
 	if err := ValidOpen(o); err != nil {
 		return err
 	}
+	next := *o
+	next.Ready = false
+	version := ""
+	if !o.Empty {
+		var err error
+		if version, err = ParseVersion(o.Version); err != nil {
+			return err
+		}
+		next.Version = version
+	}
 	steps, stop, err := l.pause(ctx, false)
 	if err != nil {
 		return err
@@ -273,13 +315,17 @@ func (l *Lab) OpenNew(ctx context.Context, o *state.Open) error {
 	if !empty {
 		steps = append(steps, stepVMs)
 	}
-	saved, err := l.nodeBaseReady(ctx)
-	if err != nil {
-		return err
+	saved := false
+	if !o.Empty {
+		if saved, err = l.nodeBaseReady(ctx, version); err != nil {
+			return err
+		}
 	}
+	prepare := stepNode
+	prepare.Title = "Prepare a node with Kubernetes " + version
 	// The base with the packages comes from the empty one.
 	if !o.Empty && !saved {
-		steps = append(steps, stepNode)
+		steps = append(steps, prepare)
 	}
 	nodes := OpenNodes(o)
 	vms := of(stepOpenVMs, o)
@@ -306,8 +352,6 @@ func (l *Lab) OpenNew(ctx context.Context, o *state.Open) error {
 	}
 
 	// The state says first what the VMs are, and at the end that they are ready.
-	next := *o
-	next.Ready = false
 	if err := l.setOpen(&next); err != nil {
 		return err
 	}
@@ -324,12 +368,12 @@ func (l *Lab) OpenNew(ctx context.Context, o *state.Open) error {
 		return err
 	}
 	if !o.Empty && !saved {
-		if err := l.buildNodeBase(ctx); err != nil {
+		if err := l.buildNodeBase(ctx, version); err != nil {
 			return err
 		}
 	}
 	l.begin(vms.ID)
-	if err := l.bootOpen(ctx, o, nodes); err != nil {
+	if err := l.bootOpen(ctx, &next, nodes); err != nil {
 		return err
 	}
 	if err := l.done(); err != nil {
@@ -407,35 +451,37 @@ func (l *Lab) setOpen(o *state.Open) error {
 func openVMs(statuses map[string]string) []string {
 	var names []string
 	for n := range statuses {
-		if strings.HasPrefix(n, openPrefix) || n == nodeBaseName+"-new" {
+		if strings.HasPrefix(n, openPrefix) || strings.HasPrefix(n, "base-"+nodeBase) && strings.HasSuffix(n, "-new") {
 			names = append(names, n)
 		}
 	}
 	return names
 }
 
-func (l *Lab) nodeBaseReady(ctx context.Context) (bool, error) {
+func (l *Lab) nodeBaseReady(ctx context.Context, version string) (bool, error) {
 	st, err := l.Store.Load()
 	if err != nil {
 		return false, err
 	}
-	want, err := l.fingerprint(nodeBase)
+	kind := nodeKind(version)
+	want, err := l.fingerprint(kind)
 	if err != nil {
 		return false, err
 	}
 	statuses, err := l.Lima.Statuses(ctx)
-	return st.Bases[nodeBase] == want && statuses[nodeBaseName] == "Stopped", err
+	return st.Bases[kind] == want && statuses[nodeBaseVM(version)] == "Stopped", err
 }
 
 // buildNodeBase installs Kubernetes once, for all the nodes of an open lab.
-func (l *Lab) buildNodeBase(ctx context.Context) error {
+func (l *Lab) buildNodeBase(ctx context.Context, version string) error {
 	l.begin(stepNode.ID)
 	t, err := l.Task(clusterTask)
 	if err != nil {
 		return err
 	}
-	making := nodeBaseName + "-new"
-	if err := l.deleteVMs(ctx, []string{nodeBaseName, making}); err != nil {
+	name := nodeBaseVM(version)
+	making := name + "-new"
+	if err := l.deleteVMs(ctx, []string{name, making}); err != nil {
 		return err
 	}
 	if err := l.Lima.Clone(ctx, baseName(task.LabEmpty, Nodes[1]), making); err != nil {
@@ -446,21 +492,21 @@ func (l *Lab) buildNodeBase(ctx context.Context) error {
 	}
 	// The first step of the task prepares a node, and it is the same here.
 	for _, body := range []string{t.Solution[0].Body, openImagesScript} {
-		if _, err := l.output(ctx, making, body, nil); err != nil {
+		if _, err := l.output(ctx, making, body, nil, "K8S_MINOR="+version); err != nil {
 			return err
 		}
 	}
 	if err := l.Lima.Stop(ctx, making); err != nil {
 		return err
 	}
-	if err := l.Lima.Rename(ctx, making, nodeBaseName); err != nil {
+	if err := l.Lima.Rename(ctx, making, name); err != nil {
 		return err
 	}
 	st, err := l.Store.Load()
 	if err != nil {
 		return err
 	}
-	if st.Bases[nodeBase], err = l.fingerprint(nodeBase); err != nil {
+	if st.Bases[nodeKind(version)], err = l.fingerprint(nodeKind(version)); err != nil {
 		return err
 	}
 	if err := l.Store.Save(st); err != nil {
@@ -479,9 +525,9 @@ func (l *Lab) bootOpen(ctx context.Context, o *state.Open, nodes []OpenNode) err
 		fmt.Fprintf(&hosts, `%s %s\n`, n.Address, n.Name)
 	}
 	err := each(nodes, func(n OpenNode) error {
-		from, options := nodeBaseName, []string{}
-		if o.Empty || n.Role == "balancer" {
-			from = clean
+		from, options := clean, []string{}
+		if !o.Empty && n.Role != "balancer" {
+			from = nodeBaseVM(o.Version)
 		}
 		if n.Role == "balancer" {
 			options = append(options, "--memory", strconv.Itoa(lbMemory))

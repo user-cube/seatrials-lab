@@ -57,6 +57,7 @@ An open lab has no task: you choose the nodes, and do what you want with them.
 | `seatrials open --masters 1 --workers 1 --empty` | Clean machines, to create the cluster yourself |
 | `seatrials open --masters 1 --workers 1 --tools cks` | A cluster with the tools of an exam |
 | `seatrials open --masters 1 --workers 1 --tools falco,helm` | A cluster with the tools that you choose |
+| `seatrials open --kubernetes 1.36` | A cluster with an older version, to practice an upgrade |
 | `seatrials open --new` | A clean lab in the place of the one that you have |
 | `seatrials open --delete` | Deletes the open lab, and nothing else |
 
@@ -73,6 +74,7 @@ An open lab has no task: you choose the nodes, and do what you want with them.
 
   One by one: `cilium`, `helm`, `metrics-server`, `storage`, `gateway-api`, `traefik`, `istio`, `falco`, `gvisor`, `kube-bench`, `trivy` and `bom`.
 
+- `--kubernetes` takes 1.37, 1.36 or 1.35, and gives the newest patch of it. The first lab of each version takes longer, because the tool prepares a node and keeps it.
 - With `--empty` and more than one master, `open-lb` is also a clean machine: the load balancer is part of the work.
 
 ### Save a moment, and go back to it

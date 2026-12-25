@@ -40,6 +40,8 @@ type Open struct {
 	Empty   bool `json:"empty,omitempty"`
 	// Tools lists the tools that the cluster has, such as "helm,falco".
 	Tools string `json:"tools,omitempty"`
+	// Version is the minor version of Kubernetes that the cluster started with.
+	Version string `json:"version,omitempty"`
 	// Ready is false until every VM is complete.
 	Ready bool `json:"ready,omitempty"`
 }
@@ -52,7 +54,16 @@ type Save struct {
 
 // Same is true when both have the same nodes.
 func (o *Open) Same(other *Open) bool {
-	return o.Masters == other.Masters && o.Workers == other.Workers && o.Empty == other.Empty && o.Tools == other.Tools
+	return o.Masters == other.Masters && o.Workers == other.Workers && o.Empty == other.Empty && o.Tools == other.Tools && o.Minor() == other.Minor()
+}
+
+// Minor is the version of Kubernetes. The first open labs did not write it,
+// and all of them had 1.37.
+func (o *Open) Minor() string {
+	if o.Version == "" && !o.Empty {
+		return "1.37"
+	}
+	return o.Version
 }
 
 // Best is the best result of a task.
