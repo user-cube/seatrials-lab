@@ -1,0 +1,65 @@
+title: Open an application to the outside with an ingress gateway
+domain: Traffic Management
+minutes: 7
+lab: cluster
+topics: [ingress-traffic]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The namespace `shop` is in the mesh, with the Services `web` and `api`. The
+  ingress gateway of Istio runs in `istio-system`, and the port `30080` of each
+  node goes to its port `80`. Today it answers nothing.
+
+  Send the traffic from outside to the two Services, with a Gateway and a
+  VirtualService of Istio, both with the name `shop` and in the namespace `shop`.
+
+  ## Requirements
+
+  - The Gateway accepts HTTP on the port `80`, only for the host `shop.example.com`
+  - The paths that start with `/api/` go to `api`, on its port `8080`, without this first part: `/api/orders` arrives as `/orders`
+  - Every other path goes to `web`, on its port `80`
+  - Another host gets a `404`
+
+  Each application answers with its name and the path that it received:
+
+  ```bash
+  curl -H 'Host: shop.example.com' http://lab-cp:30080/api/orders
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Each path goes to its Service
+    points: 6
+    node: lab-cp
+    expected: "/cart: web v1 /cart, /api/orders: api v1 /orders"
+    run: |
+      ask() { curl -s -m 5 -H 'Host: shop.example.com' "http://10.110.0.11:30080$1"; }
+      found="/cart: $(ask /cart), /api/orders: $(ask /api/orders)"
+      echo "$found"
+      [ "$found" = '/cart: web v1 /cart, /api/orders: api v1 /orders' ]
+  - name: The Gateway accepts only its host
+    points: 4
+    node: lab-cp
+    expected: "Gateway shop for shop.example.com, another host: 404"
+    run: |
+      hosts=$(kubectl get gateways.networking.istio.io shop -n shop -o json 2>/dev/null | jq -r '[.spec.servers[].hosts[] | sub("^.*/"; "")] | unique | join(" ")')
+      [ -n "$hosts" ] || { echo 'no Gateway shop in shop'; exit 1; }
+      found="Gateway shop for $hosts, another host: $(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: other.example.com' http://10.110.0.11:30080/)"
+      echo "$found"
+      [ "$found" = 'Gateway shop for shop.example.com, another host: 404' ]

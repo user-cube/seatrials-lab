@@ -1,0 +1,69 @@
+title: Set how the mesh connects to two services
+domain: Traffic Management
+minutes: 8
+lab: cluster
+topics: [destination-rules, resilience]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Two Services of the namespace `shop` have a problem with the way that the
+  requests arrive:
+
+  - `cart` has 4 Pods, and each one keeps the carts in its memory. A user must always reach the same Pod
+  - `search` is slow, and stops when many requests arrive at the same time
+
+  Create a DestinationRule for each one, with the name of the Service.
+
+  ## Requirements
+
+  - `cart`: the requests with the same value in the header `x-user` go to the same Pod, and different users go to different Pods
+  - `search`: each client has at most `1` connection, and at most `1` request waits for it. The others get a `503` at once
+
+  To see the Pod that answers, and to send ten requests at the same time:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s -H 'x-user: ana' http://cart
+  kubectl exec -n shop deploy/web -c nginx -- sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null -w "%{http_code} " http://search & done; wait'
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Each user of cart has one Pod
+    points: 5
+    node: lab-cp
+    expected: "10 users, 10 always in the same Pod, more than one Pod in use"
+    run: |
+      all=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'for u in 1 2 3 4 5 6 7 8 9 10; do for _ in 1 2 3 4 5 6; do echo "$u $(curl -s -m 5 -H "x-user: user-'$RANDOM'-$u" http://cart/)"; done; done' 2>/dev/null)
+      same=$(grep cart- <<< "$all" | sort -u | awk '{print $1}' | uniq -c | awk '$1 == 1' | wc -l)
+      if [ "$(awk '{print $2}' <<< "$all" | sort -u | grep -c cart-)" -gt 1 ]; then pods='more than one Pod in use'; else pods='one Pod for everybody'; fi
+      found="10 users, $((same)) always in the same Pod, $pods"
+      echo "$found"
+      [ "$found" = '10 users, 10 always in the same Pod, more than one Pod in use' ]
+  - name: search refuses what is too much
+    points: 5
+    node: lab-cp
+    expected: "one at a time: 200 200 200, 12 at the same time: some 200, some 503"
+    run: |
+      one=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'for _ in 1 2 3; do curl -s -m 8 -o /dev/null -w "%{http_code}\n" http://search/; done' 2>/dev/null | paste -sd' ')
+      many=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do curl -s -m 20 -o /dev/null -w "%{http_code}\n" http://search/ & done; wait' 2>/dev/null)
+      ok=$(grep -c 200 <<< "$many" || true); no=$(grep -c 503 <<< "$many" || true)
+      if [ "$ok" -ge 1 ] && [ "$no" -ge 6 ]; then said='some 200, some 503'; else said="$ok with 200, $no with 503"; fi
+      found="one at a time: $one, 12 at the same time: $said"
+      echo "$found"
+      [ "$found" = 'one at a time: 200 200 200, 12 at the same time: some 200, some 503' ]

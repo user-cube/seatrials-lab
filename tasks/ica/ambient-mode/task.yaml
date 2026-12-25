@@ -1,0 +1,65 @@
+title: Encrypt the traffic of an application without sidecars
+domain: Installation, Upgrade and Configuration
+minutes: 6
+lab: cluster
+topics: [sidecar-and-ambient]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The applications `web` and `ledger` of the namespace `bank` talk without
+  encryption. The Pods must not restart, and nobody wants one more container in
+  each of them.
+
+  Install Istio in the ambient mode, and put `bank` in the mesh.
+
+  The program `istioctl` is on `lab-cp`. This lab has little memory, so give the
+  file `/opt/small.yaml` to the installation too.
+
+  ## Requirements
+
+  - Istio has the version `1.31.6`, and `ztunnel` runs on both nodes
+  - The traffic between the Pods of `bank` goes through `ztunnel`, with mutual TLS
+  - The Pods of `bank` are the same as before, with one container each
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Istio runs in the ambient mode
+    points: 5
+    node: lab-cp
+    expected: "istiod 1.31.6: 1 ready, ztunnel: 2 nodes, istio-cni-node: 2 nodes"
+    run: |
+      istiod=$(kubectl get deployment istiod -n istio-system -o json 2>/dev/null) || { echo 'no Deployment istiod in istio-system'; exit 1; }
+      nodes() { kubectl get daemonset "$1" -n istio-system -o json 2>/dev/null | jq -r '.status.numberReady' || true; }
+      z=$(nodes ztunnel); c=$(nodes istio-cni-node)
+      found="istiod $(jq -r '.spec.template.spec.containers[0].image | capture(":(?<v>[0-9.]+)").v' <<< "$istiod"): $(jq -r '.status.readyReplicas // 0' <<< "$istiod") ready, ztunnel: ${z:-0} nodes, istio-cni-node: ${c:-0} nodes"
+      echo "$found"
+      [ "$found" = 'istiod 1.31.6: 1 ready, ztunnel: 2 nodes, istio-cni-node: 2 nodes' ]
+  - name: The traffic of bank is encrypted, and the Pods did not restart
+    points: 5
+    node: lab-cp
+    expected: "web to ledger: 200, from web to ledger with mutual TLS, 2 old Pods with 1 container"
+    run: |
+      code=$(kubectl exec -n bank deploy/web -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://ledger 2>/dev/null)
+      sleep 1
+      if kubectl logs -n istio-system -l app=ztunnel --since=20s --tail=-1 2>/dev/null | grep 'connection complete' | grep 'direction="inbound"' | grep 'dst.service="ledger.bank' | grep -q 'src.identity="spiffe://[^"]*/ns/bank/'; then tls='from web to ledger with mutual TLS'; else tls='without mutual TLS'; fi
+      since=$(kubectl get daemonset ztunnel -n istio-system -o jsonpath='{.metadata.creationTimestamp}' 2>/dev/null)
+      old=$(kubectl get pods -n bank -o json | jq --arg since "${since:-0}" '[.items[] | select(.metadata.deletionTimestamp == null and .metadata.creationTimestamp < $since and ((.spec.containers + (.spec.initContainers // [])) | length) == 1 and all(.status.containerStatuses[]?; .restartCount == 0))] | length')
+      found="web to ledger: ${code:-no answer}, $tls, $old old Pods with 1 container"
+      echo "$found"
+      [ "$found" = 'web to ledger: 200, from web to ledger with mutual TLS, 2 old Pods with 1 container' ]

@@ -1,0 +1,63 @@
+title: Choose the version of an application by header and path
+domain: Traffic Management
+minutes: 7
+lab: cluster
+topics: [mesh-routing, destination-rules]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Service `reviews` of the namespace `shop` has three versions behind it:
+  the Deployments `reviews-v1`, `reviews-v2` and `reviews-v3`. The label `version`
+  of their Pods says which one it is. Today, each request goes to any of them.
+
+  Create a DestinationRule and a VirtualService, both with the name `reviews`, to
+  choose the version.
+
+  ## Requirements
+
+  - The requests with a path that starts with `/next` go to `v3`, with any header
+  - The other requests with the header `x-group: beta` go to `v2`
+  - All the others go to `v1`
+
+  The answer has the version. To try a request:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s -H 'x-group: beta' http://reviews
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The header chooses between v1 and v2
+    points: 5
+    node: lab-cp
+    expected: "no header: v1, x-group beta: v2, x-group other: v1"
+    run: |
+      all() { kubectl exec -n shop deploy/web -c nginx -- sh -c 'for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 5 "$@"; done' sh "$@" 2>/dev/null | awk '{print $2}' | sort -u | paste -sd+; }
+      found="no header: $(all http://reviews/), x-group beta: $(all -H 'x-group: beta' http://reviews/), x-group other: $(all -H 'x-group: other' http://reviews/)"
+      echo "$found"
+      [ "$found" = 'no header: v1, x-group beta: v2, x-group other: v1' ]
+  - name: The path /next wins over the header
+    points: 5
+    node: lab-cp
+    expected: "/next/1: v3, /next/1 with x-group beta: v3"
+    run: |
+      all() { kubectl exec -n shop deploy/web -c nginx -- sh -c 'for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 5 "$@"; done' sh "$@" 2>/dev/null | awk '{print $2}' | sort -u | paste -sd+; }
+      found="/next/1: $(all http://reviews/next/1), /next/1 with x-group beta: $(all -H 'x-group: beta' http://reviews/next/1)"
+      echo "$found"
+      [ "$found" = '/next/1: v3, /next/1 with x-group beta: v3' ]

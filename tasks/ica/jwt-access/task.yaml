@@ -1,0 +1,69 @@
+title: Accept only users with a token
+domain: Securing Workloads
+minutes: 8
+lab: cluster
+topics: [jwt-authentication, authorization]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The application `api` of the namespace `shop` answers everybody. The users now
+  have a login, which gives each one a token (JWT). Accept only the requests with
+  a good token.
+
+  The directory `/opt/login` on `lab-cp` has `jwks.json`, with the public keys of
+  the login, and the tokens of two users: `ana.txt`, of the group `users`, and
+  `rui.txt`, of the group `admins`.
+
+  Create a RequestAuthentication and an AuthorizationPolicy, both with the name
+  `api`, in the namespace `shop`.
+
+  ## Requirements
+
+  - The issuer of the tokens is `https://login.example.com`
+  - A request without a token gets a `403`, and one with a false token gets a `401`
+  - `/admin`, and everything under it, is only for the users with `admins` in the claim `group`
+  - Every user with a good token can use the other paths
+
+  To try a request:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(cat /opt/login/ana.txt)" http://api/list
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Only good tokens enter
+    points: 6
+    node: lab-cp
+    expected: "no token: 403, false token: 401, ana: 200, rui: 200"
+    run: |
+      ask() { kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' "$@" http://api/list 2>/dev/null; }
+      token() { echo "Authorization: Bearer $(cat "/opt/login/$1")"; }
+      found="no token: $(ask), false token: $(ask -H "$(token .false.txt)"), ana: $(ask -H "$(token ana.txt)"), rui: $(ask -H "$(token rui.txt)")"
+      echo "$found"
+      [ "$found" = 'no token: 403, false token: 401, ana: 200, rui: 200' ]
+  - name: The path /admin is only for the group admins
+    points: 4
+    node: lab-cp
+    expected: "ana: /admin 403 and /admin/users 403, rui: /admin 200 and /admin/users 200"
+    run: |
+      ask() { kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "/opt/login/$1.txt")" "http://api$2" 2>/dev/null; }
+      found="ana: /admin $(ask ana /admin) and /admin/users $(ask ana /admin/users), rui: /admin $(ask rui /admin) and /admin/users $(ask rui /admin/users)"
+      echo "$found"
+      [ "$found" = 'ana: /admin 403 and /admin/users 403, rui: /admin 200 and /admin/users 200' ]

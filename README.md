@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/user-cube/seatrials-lab)](https://github.com/user-cube/seatrials-lab/releases)
 [![License: MIT](https://img.shields.io/github/license/user-cube/seatrials-lab)](LICENSE)
 
-Hands-on practice for the CKA, CKAD, CKS and CKNE exams. `seatrials` prepares a problem on a real Kubernetes cluster, in virtual machines on your computer, and checks your result.
+Hands-on practice for the CKA, CKAD, CKS, CKNE and ICA exams. `seatrials` prepares a problem on a real Kubernetes cluster, in virtual machines on your computer, and checks your result.
 
 ![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
 
-It is part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can read every task for the [CKA](https://seatrials.ruicoelho.dev/cka-tasks), the [CKAD](https://seatrials.ruicoelho.dev/ckad-tasks), the [CKS](https://seatrials.ruicoelho.dev/cks-tasks) and the [CKNE](https://seatrials.ruicoelho.dev/ckne-tasks).
+It is part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can read every task for the [CKA](https://seatrials.ruicoelho.dev/cka-tasks), the [CKAD](https://seatrials.ruicoelho.dev/ckad-tasks), the [CKS](https://seatrials.ruicoelho.dev/cks-tasks), the [CKNE](https://seatrials.ruicoelho.dev/ckne-tasks) and the [ICA](https://seatrials.ruicoelho.dev/ica-tasks).
 
 ## Install
 

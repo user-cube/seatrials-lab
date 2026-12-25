@@ -1,0 +1,72 @@
+title: Send the outgoing traffic through an egress gateway
+domain: Traffic Management
+minutes: 9
+lab: cluster
+topics: [egress-traffic]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The application `web` of the namespace `shop` uses the API of a partner, at
+  `http://partner.example.com`, outside the cluster. A ServiceEntry called
+  `partner` already describes it.
+
+  Today, each Pod connects to the partner by itself. The security team wants all
+  this traffic to leave through the egress gateway of Istio, which already runs
+  in `istio-system` with the Service `istio-egressgateway`.
+
+  Create the objects of Istio that you need, in the namespace `shop`.
+
+  ## Requirements
+
+  - The requests from `shop` to `http://partner.example.com` go through the egress gateway, and only then to the partner
+  - `web` uses the same address as before, and still gets the answer `partner`
+
+  The proxies and the gateway write a line for each request:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s http://partner.example.com
+  kubectl logs -n istio-system deploy/istio-egressgateway --tail=5
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: web sends its requests to the egress gateway
+    points: 5
+    node: lab-cp
+    expected: "answer: partner, the proxy of web sends to: istio-egressgateway"
+    run: |
+      id=check-$RANDOM$RANDOM
+      answer=$(kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 "http://partner.example.com/$id" 2>/dev/null)
+      sleep 2
+      line=$(kubectl logs -n shop deploy/web -c istio-proxy --since=30s 2>/dev/null | grep "$id" | head -1)
+      case $line in *istio-egressgateway.istio-system*) to=istio-egressgateway ;; '') to='nobody' ;; *) to='the partner' ;; esac
+      found="answer: $(head -c 40 <<< "${answer:-none}"), the proxy of web sends to: $to"
+      echo "$found"
+      [ "$found" = 'answer: partner, the proxy of web sends to: istio-egressgateway' ]
+  - name: The egress gateway sends them to the partner
+    points: 5
+    node: lab-cp
+    expected: "4 requests, 4 through the egress gateway with 200"
+    run: |
+      id=check-$RANDOM$RANDOM
+      for _ in 1 2 3 4; do kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null "http://partner.example.com/$id" 2>/dev/null; done
+      sleep 2
+      n=$(kubectl logs -n istio-system -l istio=egressgateway --since=60s --tail=-1 2>/dev/null | grep "/$id" | grep -c '" 200 ' || true)
+      echo "4 requests, $n through the egress gateway with 200"
+      [ "$n" = 4 ]

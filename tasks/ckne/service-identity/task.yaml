@@ -3,6 +3,10 @@ domain: Network Security and Policy
 minutes: 7
 lab: cluster
 topics: [pod-identity-and-authorization]
+also:
+  ica:
+    domain: Securing Workloads
+    topics: [authorization]
 
 statement: |
   ## Node

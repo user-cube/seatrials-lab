@@ -1,0 +1,68 @@
+title: Change the settings of an Istio installation
+domain: Installation, Upgrade and Configuration
+minutes: 8
+lab: cluster
+topics: [custom-installation]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Istio was installed with `istioctl` and the file `/opt/istio/mesh.yaml`. Now the
+  team wants three more things.
+
+  Change the file, and install again with it. The settings that it already has
+  must stay.
+
+  ## Requirements
+
+  - The proxies write a line in JSON to their standard output, for each request
+  - The Pods of the mesh can only connect to services that Istio knows. Everything else is refused
+  - The ingress gateway `istio-ingressgateway` runs in `istio-system`. Its Service has the type `NodePort`, and opens the port `80` on `30080`
+
+  When the gateway runs, the application answers at `http://lab-cp:30080`: its
+  Gateway and its VirtualService already exist in `shop`.
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The ingress gateway answers, and the settings of before are still there
+    points: 5
+    node: lab-cp
+    expected: "Service: NodePort 80 on 30080, answer: 200, old settings: kept"
+    run: |
+      service=$(kubectl get service istio-ingressgateway -n istio-system -o json 2>/dev/null | jq -r '"\(.spec.type) 80 on \([.spec.ports[] | select(.port == 80) | .nodePort][0] // "no port")"')
+      code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://10.110.0.11:30080 || true)
+      memory=$(kubectl get deployment istiod -n istio-system -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)
+      if [ "$memory" = 128Mi ] && kubectl get configmap istio -n istio-system -o jsonpath='{.data.mesh}' | yq -e '.defaultConfig.holdApplicationUntilProxyStarts == true' >/dev/null 2>&1; then old=kept; else old=changed; fi
+      found="Service: ${service:-none}, answer: $code, old settings: $old"
+      echo "$found"
+      [ "$found" = 'Service: NodePort 80 on 30080, answer: 200, old settings: kept' ]
+  - name: The proxies write JSON, and refuse unknown addresses
+    points: 5
+    node: lab-cp
+    expected: "log of web in JSON, web to api: 200, web to an unknown address: refused"
+    run: |
+      path=check-$RANDOM$RANDOM
+      ask() { kubectl exec -n shop deploy/web -c nginx -- curl -sk -m 5 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null; }
+      known=$(ask "http://api/?$path")
+      if ask https://10.110.0.11:6443/version >/dev/null; then other=connected; else other=refused; fi
+      sleep 2
+      line=$(kubectl logs -n shop deploy/web -c istio-proxy --since=30s 2>/dev/null | grep "$path" | head -1)
+      if [ -z "$line" ]; then log='no log of web'; elif jq -e --arg p "/?$path" '.path == $p' <<< "$line" >/dev/null 2>&1; then log='log of web in JSON'; else log='log of web as text'; fi
+      found="$log, web to api: ${known:-no answer}, web to an unknown address: $other"
+      echo "$found"
+      [ "$found" = 'log of web in JSON, web to api: 200, web to an unknown address: refused' ]

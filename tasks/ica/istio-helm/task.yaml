@@ -1,0 +1,68 @@
+title: Install Istio with Helm
+domain: Installation, Upgrade and Configuration
+minutes: 7
+lab: cluster
+topics: [istio-installation]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The cluster has no Istio yet. Install it with Helm, and put the application of
+  the namespace `shop` in the mesh.
+
+  The program `helm` is on `lab-cp`. The charts are in the repository
+  `https://blob.istio.io/istio-release/charts`.
+
+  ## Requirements
+
+  - The release `istio-base` has the chart `base`, and the release `istiod` has the chart `istiod`
+  - Both are in the namespace `istio-system`, with the version `1.31.6`
+  - The release `istiod` uses the values of `/opt/istiod-values.yaml`, because this lab has little memory
+  - Each Pod of `shop` has the proxy of Istio, also the Pods that come later
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Helm installed the two charts
+    points: 4
+    node: lab-cp
+    expected: "istio-base: base-1.31.6 deployed, istiod: istiod-1.31.6 deployed"
+    run: |
+      list=$(helm list -n istio-system -o json 2>/dev/null)
+      show() { jq -r --arg n "$1" '[.[] | select(.name == $n) | "\(.name): \(.chart) \(.status)"][0] // "\($n): no release"' <<< "${list:-[]}"; }
+      found="$(show istio-base), $(show istiod)"
+      echo "$found"
+      [ "$found" = 'istio-base: base-1.31.6 deployed, istiod: istiod-1.31.6 deployed' ]
+  - name: istiod runs with the values of the file
+    points: 2
+    node: lab-cp
+    expected: "istiod: 1 ready, asks for 128Mi"
+    run: |
+      found=$(kubectl get deployment istiod -n istio-system -o json 2>/dev/null | jq -r '"istiod: \(.status.readyReplicas // 0) ready, asks for \(.spec.template.spec.containers[0].resources.requests.memory)"')
+      echo "${found:-no Deployment istiod in istio-system}"
+      [ "$found" = 'istiod: 1 ready, asks for 128Mi' ]
+  - name: The Pods of shop are in the mesh, also the new ones
+    points: 4
+    node: lab-cp
+    expected: "2 of 2 Pods ready with the proxy, a new Pod gets it"
+    run: |
+      proxy='any((.spec.containers + (.spec.initContainers // []))[]; .name == "istio-proxy")'
+      pods=$(kubectl get pods -n shop -o json | jq -r "[.items[] | select(.metadata.deletionTimestamp == null)] | \"\(map(select($proxy and any(.status.conditions[]?; .type == \"Ready\" and .status == \"True\"))) | length) of \(length)\"")
+      if kubectl run pod-of-the-check -n shop --image=nginx:alpine --dry-run=server -o json 2>/dev/null | jq -e "$proxy" >/dev/null; then new='gets it'; else new='does not get it'; fi
+      found="$pods Pods ready with the proxy, a new Pod $new"
+      echo "$found"
+      [ "$found" = '2 of 2 Pods ready with the proxy, a new Pod gets it' ]

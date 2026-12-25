@@ -1,0 +1,75 @@
+title: Close a namespace and open only what is necessary
+domain: Securing Workloads
+minutes: 9
+lab: cluster
+topics: [authorization]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Today, every Pod of the mesh can use the applications of the namespace `shop`.
+  Close the namespace, and then open only what is necessary, with objects
+  AuthorizationPolicy.
+
+  The namespace has the Services `orders` and `payments`, and the Deployments `web`
+  and `batch`, which use them. The namespace `monitoring` has the Deployment
+  `collector`. Everything is in the mesh, and each Deployment has a ServiceAccount
+  with its own name.
+
+  ## Requirements
+
+  - By default, nobody can use an application of `shop`, also the ones that come later
+  - `web` can send `GET` and `POST` to `orders`, in every path but the ones below
+  - Every Pod of the namespace `monitoring` can send `GET` to the path `/metrics` of all the applications of `shop`, and nothing more
+  - Nobody can use the paths of `orders` that start with `/debug`, not even if another policy allows it
+
+  To try a request:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s -o /dev/null -w '%{http_code}\n' -X POST http://orders/list
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: web uses only orders, and the others nothing
+    points: 5
+    node: lab-cp
+    expected: "web in orders: GET 200, POST 200, DELETE 403, web in payments: 403, batch in orders: 403"
+    run: |
+      try() { kubectl exec -n shop "deploy/$1" -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' -X "$2" "http://$3" 2>/dev/null; }
+      found="web in orders: GET $(try web GET orders/list), POST $(try web POST orders/list), DELETE $(try web DELETE orders/list), web in payments: $(try web GET payments/list), batch in orders: $(try batch GET orders/list)"
+      echo "$found"
+      [ "$found" = 'web in orders: GET 200, POST 200, DELETE 403, web in payments: 403, batch in orders: 403' ]
+  - name: The namespace monitoring reads only the metrics
+    points: 3
+    node: lab-cp
+    expected: "metrics: orders 200, payments 200, POST: 403, another path: 403, web in payments/metrics: 403"
+    run: |
+      try() { kubectl exec -n monitoring deploy/collector -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' -X "$1" "http://$2" 2>/dev/null; }
+      found="metrics: orders $(try GET orders.shop/metrics), payments $(try GET payments.shop/metrics), POST: $(try POST orders.shop/metrics), another path: $(try GET orders.shop/list), web in payments/metrics: $(kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://payments/metrics 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'metrics: orders 200, payments 200, POST: 403, another path: 403, web in payments/metrics: 403' ]
+  - name: Nobody uses the paths of debug
+    points: 2
+    node: lab-cp
+    expected: "a policy DENY for /debug, web in orders/debug/vars: 403"
+    run: |
+      if kubectl get authorizationpolicies.security.istio.io -n shop -o json 2>/dev/null | jq -e 'any(.items[]; .spec.action == "DENY" and any(.spec.rules[]?.to[]?.operation.paths[]?; startswith("/debug")))' >/dev/null; then deny='a policy DENY for /debug'; else deny='no policy DENY for /debug'; fi
+      found="$deny, web in orders/debug/vars: $(kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://orders/debug/vars 2>/dev/null)"
+      echo "$found"
+      [ "$found" = 'a policy DENY for /debug, web in orders/debug/vars: 403' ]

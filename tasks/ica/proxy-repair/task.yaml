@@ -1,0 +1,76 @@
+title: Repair the proxies of three applications
+domain: Troubleshooting
+minutes: 9
+lab: cluster
+topics: [data-plane-problems]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The application `ledger` of the namespace `bank` accepts only mutual TLS. Three
+  applications of the namespace `shop` use it, and now none of them can: `web`,
+  `cart` and `jobs`. Each one has a different cause.
+
+  Look at the proxy of each one, find the cause, and repair it.
+
+  ## Requirements
+
+  - `web`, `cart` and `jobs` get an answer from `http://ledger.bank`
+  - `ledger` still accepts only mutual TLS. Do not change the namespace `bank`
+  - The object Sidecar called `cart` still limits what the proxy of `cart` knows. Do not remove it
+
+  To try one of them:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s http://ledger.bank
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: web reaches ledger
+    points: 3
+    node: lab-cp
+    expected: "web: ledger v1, without mutual TLS: refused"
+    run: |
+      strict() { if kubectl exec -n outside deploy/client -- curl -s -m 5 -o /dev/null http://ledger.bank/ 2>/dev/null; then echo connected; else echo refused; fi; }
+      ask() { kubectl exec -n shop "deploy/$1" -c nginx -- curl -s -m 5 http://ledger.bank/ 2>/dev/null | grep -o '^ledger v1' || echo 'no answer from ledger'; }
+      found="web: $(ask web), without mutual TLS: $(strict)"
+      echo "$found"
+      [ "$found" = 'web: ledger v1, without mutual TLS: refused' ]
+  - name: cart reaches ledger
+    points: 4
+    node: lab-cp
+    expected: "cart: ledger v1, Sidecar cart: limits, without mutual TLS: refused"
+    run: |
+      strict() { if kubectl exec -n outside deploy/client -- curl -s -m 5 -o /dev/null http://ledger.bank/ 2>/dev/null; then echo connected; else echo refused; fi; }
+      ask() { kubectl exec -n shop "deploy/$1" -c nginx -- curl -s -m 5 http://ledger.bank/ 2>/dev/null | grep -o '^ledger v1' || echo 'no answer from ledger'; }
+      hosts=$(kubectl get sidecars.networking.istio.io cart -n shop -o json 2>/dev/null | jq -r '[.spec.egress[]?.hosts[]?] | join(" ")')
+      case " $hosts " in '  ') limits='nothing' ;; *' */* '*) limits='no limit' ;; *) limits='limits' ;; esac
+      found="cart: $(ask cart), Sidecar cart: $limits, without mutual TLS: $(strict)"
+      echo "$found"
+      [ "$found" = 'cart: ledger v1, Sidecar cart: limits, without mutual TLS: refused' ]
+  - name: jobs reaches ledger
+    points: 3
+    node: lab-cp
+    expected: "jobs: ledger v1, without mutual TLS: refused"
+    run: |
+      strict() { if kubectl exec -n outside deploy/client -- curl -s -m 5 -o /dev/null http://ledger.bank/ 2>/dev/null; then echo connected; else echo refused; fi; }
+      ask() { kubectl exec -n shop "deploy/$1" -c nginx -- curl -s -m 5 http://ledger.bank/ 2>/dev/null | grep -o '^ledger v1' || echo 'no answer from ledger'; }
+      found="jobs: $(ask jobs), without mutual TLS: $(strict)"
+      echo "$found"
+      [ "$found" = 'jobs: ledger v1, without mutual TLS: refused' ]
