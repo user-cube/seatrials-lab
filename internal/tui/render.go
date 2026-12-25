@@ -254,7 +254,19 @@ func Report(t *task.Task, a *state.Attempt, width int, now time.Time) string {
 // List renders every task with its best result, and the total progress.
 func List(all []*task.Task, best map[string]state.Best) string {
 	text, _ := rows(all, best, "", "")
-	return "\n" + solvedBar(all, best) + "\n\n" + text
+	head := "\n"
+	// The list of one exam has no title for it, except to say that it is experimental.
+	if len(all) > 0 && all[0].Exam == all[len(all)-1].Exam && all[0].Exam.Experimental {
+		head += "  " + examTitle(all[0].Exam) + "\n"
+	}
+	head += solvedBar(all, best) + "\n"
+	for _, t := range all {
+		if t.Exam.Experimental {
+			head += "  " + yellow.Render(experimental) + "\n"
+			break
+		}
+	}
+	return head + "\n" + text
 }
 
 // solvedBar renders how many of the tasks are solved.
@@ -281,8 +293,15 @@ func solvedBar(all []*task.Task, best map[string]state.Best) string {
 }
 
 func examTitle(e *task.Exam) string {
-	return bold.Reverse(true).Render(" "+e.Name+" ") + " " + bold.Render(e.Title)
+	title := bold.Reverse(true).Render(" "+e.Name+" ") + " " + bold.Render(e.Title)
+	if e.Experimental {
+		title += yellow.Render(" · experimental")
+	}
+	return title
 }
+
+// experimental warns about the exams that are at an early stage.
+const experimental = "The experimental exams are at an early stage. Their tasks can contain several mistakes."
 
 // rows renders the tasks by domain. It marks the selected task and the one in
 // progress, if they are not empty, and returns the line of the selected one.

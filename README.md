@@ -10,6 +10,9 @@ Hands-on practice for the CKA, CKAD, CKS, CKNE and ICA exams. `seatrials` prepar
 
 It is part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can read every task for the [CKA](https://seatrials.ruicoelho.dev/cka-tasks), the [CKAD](https://seatrials.ruicoelho.dev/ckad-tasks), the [CKS](https://seatrials.ruicoelho.dev/cks-tasks), the [CKNE](https://seatrials.ruicoelho.dev/ckne-tasks) and the [ICA](https://seatrials.ruicoelho.dev/ica-tasks).
 
+> [!IMPORTANT]
+> Only the CKA is in review now. The other exams are **experimental**: they are at an early stage, and their tasks can contain several mistakes. The tool marks them. If something looks wrong, check the solution of the task and the official documentation, and [open an issue](https://github.com/user-cube/seatrials-lab/issues).
+
 ## Install
 
 ```bash

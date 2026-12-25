@@ -1,6 +1,7 @@
 name: ICA
 title: Istio Certified Associate
 pass: 68
+experimental: true
 # The domains of the public curriculum, with their weight in the exam. The list
 # of tasks follows this order, and it is the same as on the website. The tasks
 # that the exam shares with the others are in their folders, with "also" in

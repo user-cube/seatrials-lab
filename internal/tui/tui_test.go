@@ -104,6 +104,24 @@ func TestListShowsTheBestResults(t *testing.T) {
 	}
 }
 
+func TestExperimentalExams(t *testing.T) {
+	ready := &task.Exam{ID: "one", Name: "ONE", Title: "First exam", Domains: map[string]int{"Storage": 100}}
+	early := &task.Exam{ID: "two", Name: "TWO", Title: "Second exam", Domains: map[string]int{"Storage": 100}, Experimental: true}
+	a, b := &task.Task{ID: "a", Exam: ready, Domain: "Storage"}, &task.Task{ID: "b", Exam: early, Domain: "Storage"}
+	if out := List([]*task.Task{a}, nil); strings.Contains(out, "experimental") {
+		t.Errorf("the list of an exam that is not experimental says that it is:\n%s", out)
+	}
+	for _, some := range [][]*task.Task{{b}, {a, b}} {
+		out := ansi.Strip(List(some, nil))
+		if strings.Count(out, "Second exam · experimental") != 1 || strings.Count(out, experimental) != 1 || strings.Contains(out, "First exam · experimental") {
+			t.Errorf("the list must mark only the second exam, with one warning:\n%s", out)
+		}
+	}
+	if out := ansi.Strip(ExamIntro(early, &state.Exam{}, nil)); !strings.Contains(out, experimental) {
+		t.Errorf("the mock exam does not warn:\n%s", out)
+	}
+}
+
 func TestListCountsASharedTaskOnce(t *testing.T) {
 	one := &task.Exam{ID: "one", Name: "ONE", Title: "First exam", Domains: map[string]int{"Storage": 100}}
 	two := &task.Exam{ID: "two", Name: "TWO", Title: "Second exam", Domains: map[string]int{"Networking": 100}}

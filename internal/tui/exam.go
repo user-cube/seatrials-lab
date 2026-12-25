@@ -527,6 +527,9 @@ const keptGB = 9
 func ExamIntro(x *task.Exam, e, last *state.Exam) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n  %s\n\n", examTitle(x))
+	if x.Experimental {
+		fmt.Fprintf(&b, "  %s\n\n", yellow.Render(experimental))
+	}
 	fmt.Fprintf(&b, "  %s\n", bold.Render(fmt.Sprintf("Mock exam: %d tasks, %d minutes, %d%% to pass", len(e.Tasks), e.Minutes, e.Pass)))
 	lines := []string{
 		"The tasks follow the weights of the domains.",

@@ -160,9 +160,14 @@ func root() *cobra.Command {
 func examCmd(e *task.Exam) *cobra.Command {
 	var list, exam, oneWay, yes bool
 	var count int
+	short, note := "Choose a task of the "+e.Name+" exam (--list prints them)", ""
+	if e.Experimental {
+		short += ", experimental"
+		note = "This exam is experimental: it is at an early stage, and its tasks can contain several mistakes.\n\n"
+	}
 	cmd := &cobra.Command{
-		Use: e.ID, Short: "Choose a task of the " + e.Name + " exam (--list prints them)", Args: cobra.NoArgs,
-		Long: "Choose a task of the " + e.Title + " (" + e.Name + ") exam, and start it.\n\n" +
+		Use: e.ID, Short: short, Args: cobra.NoArgs,
+		Long: "Choose a task of the " + e.Title + " (" + e.Name + ") exam, and start it.\n\n" + note +
 			"With --list, print the tasks with your best results.\n\n" +
 			"With --exam, take a mock exam: several tasks with one clock, and a score at the end. " +
 			"If one is in progress, it continues.",
