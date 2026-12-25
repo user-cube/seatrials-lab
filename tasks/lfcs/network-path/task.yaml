@@ -1,0 +1,89 @@
+title: Find why a server does not answer
+domain: Networking
+minutes: 10
+lab: empty
+topics: [network-troubleshooting, firewall-and-nat]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  | Node | Address | What it is |
+  |---|---|---|
+  | `lab-cp` | 10.110.0.11 | the client |
+  | `lab-w1` | 10.110.0.12 | the server of the shop |
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  The shop runs with nginx on `lab-w1`, on port 8088. On `lab-w1`, `curl http://localhost:8088`
+  works. On `lab-cp`, `curl http://shop.lab:8088` does not. There can be more than one cause.
+
+  Somebody also says that a program on `lab-cp` sends a UDP packet to `lab-w1` every 2 seconds,
+  and nobody knows to which port.
+
+  ## Requirements
+
+  - On `lab-cp`, `curl http://shop.lab:8088` shows the page of the shop
+  - The firewall of `lab-w1` stays on, and still blocks its other ports, such as 9100
+  - The repair stays after a restart of both machines
+  - On `lab-cp`, the file `/opt/port.txt` has only the number of the port that gets the UDP packets
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix-1.sh
+  - nodes: [lab-w1]
+    script: fix-2.sh
+
+checks:
+  - name: The client gets the page
+    points: 4
+    node: lab-cp
+    expected: "shop.lab is 10.110.0.12: the shop is open"
+    run: |
+      ip=$(getent ahostsv4 shop.lab | awk 'NR == 1 { print $1 }')
+      page=$(curl -s -m 3 http://shop.lab:8088/)
+      found="shop.lab is ${ip:-unknown}: ${page:-no answer}"
+      echo "$found"
+      [ "$found" = 'shop.lab is 10.110.0.12: the shop is open' ]
+  - name: The firewall opens only this port
+    points: 2
+    node: lab-cp
+    expected: "8088 open, 9100 blocked"
+    run: |
+      try() { if timeout 3 bash -c "exec 3<> /dev/tcp/10.110.0.12/$1" 2>/dev/null; then echo open; else echo blocked; fi; }
+      found="8088 $(try 8088), 9100 $(try 9100)"
+      echo "$found"
+      [ "$found" = '8088 open, 9100 blocked' ]
+  - name: The server keeps the repair after a restart
+    points: 2
+    node: lab-w1
+    expected: "the firewall starts with the machine, and its file has port 8088"
+    run: |
+      if systemctl is-enabled -q nftables 2>/dev/null; then a='the firewall starts with the machine'; else a='the firewall does not start with the machine'; fi
+      # The file goes to an empty network, so the rules of the machine do not change.
+      if unshare -n sh -c 'nft -f /etc/nftables.conf && nft -n list ruleset' 2>/dev/null | grep -w accept | grep -qw 8088; then b='its file has port 8088'; else b='its file does not have port 8088'; fi
+      echo "$a, and $b"
+      [ "$a, and $b" = 'the firewall starts with the machine, and its file has port 8088' ]
+  - name: The port of the packets is right
+    points: 2
+    node: lab-cp
+    expected: "7341"
+    run: |
+      found=$(tr -d '[:space:]' < /opt/port.txt 2>/dev/null); found=${found:-no file}
+      echo "$found"
+      [ "$found" = 7341 ]
