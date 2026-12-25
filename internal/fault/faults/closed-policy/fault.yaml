@@ -1,0 +1,6 @@
+title: A NetworkPolicy lets in Pods that do not exist
+symptom: In the namespace `tidepool`, the client can not open `http://web`. The Pods are `Running`. Make it work.
+hints:
+  - The Service has the right endpoints, and the Pods of `web` work. Something drops the traffic between the Pods.
+  - A policy lists who can come in. Compare it with the labels of the client.
+runs: master

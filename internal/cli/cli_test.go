@@ -90,6 +90,17 @@ func TestEveryExamHasACommand(t *testing.T) {
 	}
 }
 
+func TestBreakNeedsAnOpenLab(t *testing.T) {
+	t.Setenv("SEATRIALS_HOME", t.TempDir())
+	for _, args := range [][]string{{"--yes"}, {"--check"}, {"--hint"}, {"--solution", "--yes"}, {"--undo"}, {"--check", "--hint"}, {"extra"}} {
+		cmd := root()
+		cmd.SetArgs(append([]string{"break"}, args...))
+		if cmd.Execute() == nil {
+			t.Errorf("%q works", args)
+		}
+	}
+}
+
 func TestOpenRefusesWhatItCanNotDo(t *testing.T) {
 	t.Setenv("SEATRIALS_HOME", t.TempDir())
 	for _, args := range [][]string{{"--masters", "2"}, {"--workers", "11"}, {"--tools", "kcna"}, {"--tools", "cks", "--empty"}, {"--kubernetes", "1.20"}, {"--kubernetes", "1.36", "--empty"}, {"--save", "a", "--restore", "b"}, {"--saves", "--new"}, {"--save", ""}, {"--save", "Not Good"}, {"--restore", "nothing"}, {"--delete-save", "nothing"}, {"--delete", "--new"}, {"--delete", "--masters", "3"}, {"extra"}} {

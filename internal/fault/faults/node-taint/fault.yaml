@@ -1,0 +1,6 @@
+title: The nodes have a taint that no Pod tolerates
+symptom: The new Pods in the namespace `tidepool` stay `Pending`. Make them run, without a change to the Deployments.
+hints:
+  - The events of the Pods say why no node is good enough.
+  - "`kubectl describe node` shows what a node refuses."
+runs: master

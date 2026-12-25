@@ -1,0 +1,7 @@
+title: kube-proxy runs on no node
+symptom: In the namespace `tidepool`, the client can not open `http://web`. The Pods are `Running`. Make it work.
+hints:
+  - The name gives an address. The address of a Pod answers, and the address of the Service does not.
+  - One component on every node makes the addresses of the Services work. Count its Pods.
+runs: master
+calico: true

@@ -145,7 +145,7 @@ func root() *cobra.Command {
 	cmd.SetVersionTemplate("{{.Version}}\n")
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
-		openCmd(), sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
+		openCmd(), breakCmd(), sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), verifyCmd(), exportCmd(), versionCmd())
 	// Every exam has its own command. An error here shows in the commands that
 	// read the tasks.
 	if exams, err := task.Exams(tasks.FS); err == nil {

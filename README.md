@@ -73,6 +73,12 @@ seatrials open --save before-upgrade
 seatrials open --restore before-upgrade
 ```
 
+To practice troubleshooting, let the tool break something, and find out what it is:
+
+```bash
+seatrials break
+```
+
 A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has the details.
 
 ## More

@@ -268,15 +268,22 @@ func OpenReport(o *state.Open) string {
 	if v := o.Minor(); v != "" && v != lab.K8sMinor {
 		b.WriteString("\n  Created with Kubernetes " + v + "\n")
 	}
+	if o.Fault != nil {
+		b.WriteString("\n  " + yellow.Render("Something is broken on purpose.") + " To see it: " + cyan.Render("seatrials break") + "\n")
+	}
 	b.WriteString("\n")
 	for _, row := range [][2]string{
 		{"Open a shell", "seatrials ssh open-cp1"},
 		{"kubectl on your computer", `eval "$(seatrials env)"`},
 		{"Stop, and keep your work", "seatrials down"},
 		{"Start again", "seatrials open"},
+		{"Break it, and repair it", "seatrials break"},
 		{"Keep a copy to go back to", "seatrials open --save before-upgrade"},
 		{"Choose other nodes", "seatrials open --new"},
 	} {
+		if o.Empty && row[1] == "seatrials break" {
+			continue
+		}
 		if o.Empty && strings.HasPrefix(row[0], "kubectl") {
 			row[0] = "kubectl, after kubeadm"
 			row[1] = `seatrials open && eval "$(seatrials env)"`

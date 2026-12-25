@@ -1,0 +1,7 @@
+title: etcd looks for a certificate that is not there
+symptom: "`kubectl` gets no answer from the cluster. Bring the API server back."
+hints:
+  - "`kubectl` does not help here. On the control plane node, `sudo crictl ps -a` shows the containers that stop."
+  - Read the log of the container that stopped first. The API server needs it.
+runs: master
+single: true

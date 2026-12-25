@@ -1,0 +1,7 @@
+title: The container runtime of a worker was stopped
+symptom: "`kubectl get nodes` shows a node that is not `Ready`. Bring it back, also for the next time that it starts."
+hints:
+  - The kubelet of this node runs. Its log says what it can not reach.
+  - The kubelet needs a container runtime on the same node. Look at the state of its service.
+runs: node
+worker: true
