@@ -1,0 +1,75 @@
+title: Repair three applications that Argo CD can not deploy
+domain: Observability and Operations
+minutes: 11
+lab: cluster
+topics: [platform-incidents, gitops-workflows]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The team `shop` says that nothing works after the last changes. Its three
+  Applications of Argo CD are `cart`, `catalog` and `reports`, in the namespace
+  `argocd`. Each one has a different problem. Find them, and repair them.
+
+  The manifests are in the Git repository `http://git.platform/shop.git`. You can
+  clone it on `lab-cp`, and push to it without a password. Argo CD looks at it every
+  20 seconds.
+
+  ## Requirements
+
+  - The three Applications are `Synced` and `Healthy`, and their Deployments run in the namespace `shop`
+  - Everything of the folder `reports` is in the cluster, also its CronJob. Do not take it out of Git
+  - The three Applications stay in the project `shop`. The project allows only the kinds of object that the team uses, only in the namespace `shop`
+  - A repair in the cluster by hand does not count: Git and Argo CD must say the same
+
+setup:
+  - nodes: [lab-cp]
+    script: git.sh
+  - nodes: [lab-cp]
+    script: argocd.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The three Applications work
+    points: 6
+    node: lab-cp
+    expected: "cart: Synced Healthy, 1 ready, catalog: Synced Healthy, 1 ready, reports: Synced Healthy, 1 ready"
+    run: |
+      found=
+      for a in cart catalog reports; do
+        found+="${found:+, }$a: $(kubectl get applications.argoproj.io $a -n argocd -o jsonpath='{.status.sync.status} {.status.health.status}' 2>/dev/null), $(kubectl get deployment $a -n shop -o json 2>/dev/null | jq -n '[inputs][0].status.readyReplicas // 0') ready"
+      done
+      echo "$found"
+      [ "$found" = 'cart: Synced Healthy, 1 ready, catalog: Synced Healthy, 1 ready, reports: Synced Healthy, 1 ready' ]
+  - name: The CronJob is in Git and in the cluster
+    points: 2
+    node: lab-cp
+    expected: "in Git: yes, in the cluster: 0 6 * * *"
+    run: |
+      tmp=$(mktemp -d); git -C /srv/git/shop.git archive main 2>/dev/null | tar -x -C "$tmp"
+      if find "$tmp/reports" -name '*.yaml' -exec yq -N 'select(.kind == "CronJob" and .metadata.name == "reports") | .kind' {} + 2>/dev/null | grep -q .; then git=yes; else git=no; fi
+      found="in Git: $git, in the cluster: $(kubectl get cronjob reports -n shop -o jsonpath='{.spec.schedule}' 2>/dev/null | grep . || echo no)"
+      echo "$found"
+      [ "$found" = 'in Git: yes, in the cluster: 0 6 * * *' ]
+  - name: The project still has its limits
+    points: 2
+    node: lab-cp
+    expected: "3 Applications in shop, kinds: CronJob Deployment, only the namespace shop"
+    run: |
+      count=$(kubectl get applications.argoproj.io -n argocd -o json | jq '[.items[] | select(.spec.project == "shop")] | length')
+      found="$count Applications in shop, $(kubectl get appprojects.argoproj.io shop -n argocd -o json | jq -r '"kinds: \(if .spec.namespaceResourceWhitelist == null then "all" else ([.spec.namespaceResourceWhitelist[].kind] | sort | join(" ")) end), \(if ([.spec.destinations[].namespace] | unique) == ["shop"] and ((.spec.clusterResourceWhitelist // []) | length) == 0 then "only the namespace shop" else "more than the namespace shop" end)"')"
+      echo "$found"
+      [ "$found" = '3 Applications in shop, kinds: CronJob Deployment, only the namespace shop' ]

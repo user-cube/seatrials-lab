@@ -1,0 +1,76 @@
+title: Stop a bad release with an automatic test
+domain: GitOps and Continuous Delivery
+minutes: 10
+lab: cluster
+topics: [progressive-delivery]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `web` of the namespace `shop` changes all of its Pods, also when
+  the new version has an error. Replace it with a Rollout of Argo Rollouts, which
+  tests a new version first.
+
+  Each version of the application is a ConfigMap: `web-1`, which runs now, `web-2`
+  and `web-3`. To release a version, change the name of the ConfigMap in the volume
+  `conf`. The AnalysisTemplate `answers` tests a Service, which its argument
+  `service` says. The Service `web` is for the users, and `web-canary` for the
+  tests of the new version. The plugin `kubectl argo rollouts` is on `lab-cp`.
+
+  ## Requirements
+
+  - The Rollout `web` has the 4 replicas and the Pods of the Deployment, and the Deployment does not exist anymore
+  - A release gives the new version to 25% of the Pods, tests it with `answers` in the Service `web-canary`, and only then goes to 100%
+  - Argo Rollouts sends `web-canary` only to the new version
+  - Release the version 2, and wait until all the Pods have it
+  - Then, release the version 3. The test must stop it, and the users stay in the version 2
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Rollout tests a new version before it goes to everybody
+    points: 4
+    node: lab-cp
+    expected: "25%, answers in web-canary, 100%, canary: web-canary, no Deployment web"
+    run: |
+      rollout=$(kubectl get rollouts.argoproj.io web -n shop -o json 2>/dev/null)
+      steps=$(jq -r '[.spec.strategy.canary.steps[]? | if .setWeight != null then select(.setWeight < 100) | "\(.setWeight)%" elif .analysis then "\([.analysis.templates[].templateName] | join("+")) in \([.analysis.args[]? | select(.name == "service") | .value | split(".")[0]] | join(" "))" else empty end] + ["100%"] | join(", ")' <<< "$rollout")
+      if kubectl get deployment web -n shop >/dev/null 2>&1; then old='the Deployment web exists'; else old='no Deployment web'; fi
+      found="${steps:-no Rollout web in shop}, canary: $(jq -r '.spec.strategy.canary.canaryService // "no Service"' <<< "$rollout"), $old"
+      echo "$found"
+      [ "$found" = '25%, answers in web-canary, 100%, canary: web-canary, no Deployment web' ]
+  - name: The users have the version 2
+    points: 3
+    node: lab-cp
+    expected: "4 Pods ready, 12 requests: web 2"
+    run: |
+      ip=$(kubectl get service web -n shop -o jsonpath='{.spec.clusterIP}')
+      ready=$(kubectl get pods -n shop -l app=web -o json | jq '[.items[] | select(.metadata.deletionTimestamp == null and any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length')
+      found="$ready Pods ready, 12 requests: $(for _ in $(seq 12); do curl -s -m 2 "http://$ip/"; done | sort -u | paste -sd, | sed 's/,/, /g')"
+      echo "$found"
+      [ "$found" = '4 Pods ready, 12 requests: web 2' ]
+  - name: The test accepted the version 2 and stopped the version 3
+    points: 3
+    node: lab-cp
+    expected: "version 2: Successful, version 3: Failed, the Rollout wants web-3 and stopped"
+    run: |
+      runs=$(kubectl get analysisruns.argoproj.io -n shop -o json 2>/dev/null)
+      sets=$(kubectl get replicasets -n shop -o json)
+      phase() { jq -rn --argjson r "$runs" --argjson s "$sets" --arg c "web-$1" '[$s.items[] | select(any(.spec.template.spec.volumes[]?; .configMap.name == $c)) | .metadata.labels["rollouts-pod-template-hash"] // empty] as $h | [$r.items[] | select(.metadata.labels["rollouts-pod-template-hash"] as $x | $h | index($x)) | .status.phase] | last // "no test"'; }
+      found="version 2: $(phase 2), version 3: $(phase 3), the Rollout wants $(kubectl get rollouts.argoproj.io web -n shop -o json 2>/dev/null | jq -r '"\([.spec.template.spec.volumes[]?.configMap.name // empty] | join(" ")) and \(if .status.abort then "stopped" else "did not stop" end)"')"
+      echo "$found"
+      [ "$found" = 'version 2: Successful, version 3: Failed, the Rollout wants web-3 and stopped' ]

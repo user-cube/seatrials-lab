@@ -3,6 +3,10 @@ domain: Application Deployment
 minutes: 7
 lab: cluster
 topics: [deployment-strategies]
+also:
+  cnpe:
+    domain: GitOps and Continuous Delivery
+    topics: [progressive-delivery]
 
 statement: |
   ## Node

@@ -3,6 +3,10 @@ domain: Workloads and Scheduling
 minutes: 6
 lab: cluster
 topics: [autoscaling]
+also:
+  cnpe:
+    domain: Platform Architecture and Infrastructure
+    topics: [cost-management]
 
 statement: |
   ## Node

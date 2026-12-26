@@ -1,0 +1,84 @@
+title: Share a cluster between teams
+domain: Platform Architecture and Infrastructure
+minutes: 11
+lab: cluster
+topics: [multi-tenancy]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Several teams use this cluster. Today, the team blue can use all of its memory,
+  and everybody can reach its applications. Give limits to the namespace `blue`, so
+  that the teams do not disturb each other.
+
+  The other namespaces are `green`, of another team, and `monitoring`, of the
+  platform. Each one has the Deployment and the Service `web`. The PriorityClass
+  `important` exists.
+
+  ## Requirements
+
+  All of this is for the namespace `blue`:
+
+  - The requests of all the Pods together are up to 1 CPU and `1Gi` of memory
+  - Up to 2 Pods can use the PriorityClass `important`. The others have no limit in their number
+  - A container that does not say its requests gets `50m` of CPU and `64Mi` of memory
+  - Its Pods accept connections only from Pods of `blue` and of `monitoring`
+  - The people of the group `team-blue` can create and change applications in `blue`, but not its quotas, and nothing in the other namespaces
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The namespace has a limit, and the containers have defaults
+    points: 3
+    node: lab-cp
+    expected: "limits: cpu 1, memory 1Gi, a new Pod asks for 50m 64Mi, one that asks for 2Gi: refused"
+    run: |
+      hard=$(kubectl get resourcequota -n blue -o json | jq -r '[.items[] | select((.spec.scopeSelector // .spec.scopes) == null) | .spec.hard] | add // {} | "cpu \(.["requests.cpu"] // .cpu // "none"), memory \(.["requests.memory"] // .memory // "none")"')
+      asks=$(kubectl run check -n blue --image=nginx:alpine --dry-run=server -o json 2>/dev/null | jq -r '.spec.containers[0].resources.requests // {} | "\(.cpu // "nothing") \(.memory // "")"')
+      if kubectl run check -n blue --image=nginx:alpine --dry-run=server --overrides='{"spec":{"containers":[{"name":"check","image":"nginx:alpine","resources":{"requests":{"cpu":"10m","memory":"2Gi"}}}]}}' >/dev/null 2>&1; then big=accepted; else big=refused; fi
+      found="limits: $hard, a new Pod asks for ${asks:-nothing}, one that asks for 2Gi: $big"
+      echo "$found"
+      [ "$found" = 'limits: cpu 1, memory 1Gi, a new Pod asks for 50m 64Mi, one that asks for 2Gi: refused' ]
+  - name: Only 2 Pods can be important
+    points: 2
+    node: lab-cp
+    expected: "2 Pods with the PriorityClass important, no limit for the others"
+    run: |
+      found=$(kubectl get resourcequota -n blue -o json | jq -r '
+        ([.items[] | select(any(.spec.scopeSelector.matchExpressions[]?; .scopeName == "PriorityClass" and .operator == "In" and .values == ["important"])) | .spec.hard | .pods // .["count/pods"]][0]) as $n |
+        ([.items[] | select((.spec.scopeSelector // .spec.scopes) == null) | .spec.hard | .pods // .["count/pods"] // empty] | length) as $all |
+        "\($n // "any number of") Pods with the PriorityClass important, \(if $all == 0 then "no limit" else "a limit" end) for the others"')
+      echo "$found"
+      [ "$found" = '2 Pods with the PriorityClass important, no limit for the others' ]
+  - name: Only blue and monitoring reach the applications
+    points: 3
+    node: lab-cp
+    expected: "to web in blue: from blue 200, from monitoring 200, from green 000"
+    run: |
+      try() { kubectl exec -n "$1" deploy/web -- curl -s -m 3 -o /dev/null -w '%{http_code}' http://web.blue 2>/dev/null; }
+      found="to web in blue: from blue $(try blue), from monitoring $(try monitoring), from green $(try green)"
+      echo "$found"
+      [ "$found" = 'to web in blue: from blue 200, from monitoring 200, from green 000' ]
+  - name: The team works in its namespace, and nowhere else
+    points: 2
+    node: lab-cp
+    expected: "deployments in blue: yes, quotas in blue: no, deployments in green: no, nodes: no"
+    run: |
+      can() { kubectl auth can-i "$@" --as=ana --as-group=team-blue 2>/dev/null; }
+      found="deployments in blue: $(can create deployments -n blue), quotas in blue: $(can update resourcequotas -n blue), deployments in green: $(can create deployments -n green), nodes: $(can delete nodes)"
+      echo "$found"
+      [ "$found" = 'deployments in blue: yes, quotas in blue: no, deployments in green: no, nodes: no' ]

@@ -1,0 +1,74 @@
+title: Send the traces to Jaeger without private data
+domain: Observability and Operations
+minutes: 10
+lab: cluster
+topics: [monitoring-and-tracing]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The applications of the namespace `shop` send their traces to an OpenTelemetry
+  Collector, the Deployment `collector` of the namespace `tracing`. Today, the
+  collector only writes them to its log. Change its configuration, in the ConfigMap
+  `collector`, so that the team sees the traces in Jaeger.
+
+  Jaeger receives OTLP over gRPC, without TLS, at `jaeger.tracing:4317`. On
+  `lab-cp`, its page and its API are at `http://localhost:30686`.
+
+  ## Requirements
+
+  - The traces of `checkout` and of `payments` arrive in Jaeger
+  - Every trace says where it comes from: the resource has the attribute `deployment.environment.name` with the value `production`
+  - The attribute `customer.email` of the spans never leaves the collector. The other attributes stay
+  - The collector drops the traces of the service `health`, which nobody needs
+  - Do not change the applications
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The traces of the two applications are in Jaeger
+    points: 4
+    node: lab-cp
+    expected: "checkout: yes, payments: yes, collector: 1 ready"
+    run: |
+      traces() { curl -s -m 5 -G http://localhost:30686/api/v3/traces -d "query.service_name=$1" -d query.num_traces=20 -d "query.start_time_min=$(date -u -d '-40 sec' +%FT%TZ)" -d "query.start_time_max=$(date -u +%FT%TZ)"; }
+      has() { if traces "$1" | jq -e '.result.resourceSpans | length > 0' >/dev/null 2>&1; then echo yes; else echo no; fi; }
+      found="checkout: $(has checkout), payments: $(has payments), collector: $(kubectl get deployment collector -n tracing -o json | jq '.status.readyReplicas // 0') ready"
+      echo "$found"
+      [ "$found" = 'checkout: yes, payments: yes, collector: 1 ready' ]
+  - name: The traces have the environment, and not the email
+    points: 4
+    node: lab-cp
+    expected: "environment: production, order.size: 3, customer.email: no"
+    run: |
+      traces() { curl -s -m 5 -G http://localhost:30686/api/v3/traces -d "query.service_name=$1" -d query.num_traces=20 -d "query.start_time_min=$(date -u -d '-40 sec' +%FT%TZ)" -d "query.start_time_max=$(date -u +%FT%TZ)"; }
+      all=$(traces checkout; traces payments)
+      found=$(jq -rs '[.[].result.resourceSpans[]?] as $r | [$r[].scopeSpans[].spans[].attributes[]?] as $s | "environment: \([$r[] | [.resource.attributes[]? | select(.key == "deployment.environment.name") | .value.stringValue][0] // "missing"] | unique | join(" ") | if . == "" then "no traces" else . end), order.size: \([$s[] | select(.key == "order.size") | .value | (.stringValue // .intValue) | tostring] | unique | join(" ") | if . == "" then "missing" else . end), customer.email: \(if any($s[]; .key == "customer.email") then "yes" else "no" end)"' <<< "$all")
+      echo "$found"
+      [ "$found" = 'environment: production, order.size: 3, customer.email: no' ]
+  - name: The collector drops the traces of health
+    points: 2
+    node: lab-cp
+    expected: "health still sends, the collector works for Jaeger, traces of health: no"
+    run: |
+      traces() { curl -s -m 5 -G http://localhost:30686/api/v3/traces -d "query.service_name=$1" -d query.num_traces=20 -d "query.start_time_min=$(date -u -d '-40 sec' +%FT%TZ)" -d "query.start_time_max=$(date -u +%FT%TZ)"; }
+      if traces checkout | jq -e '.result.resourceSpans | length > 0' >/dev/null 2>&1; then works='works for Jaeger'; else works='sends nothing to Jaeger'; fi
+      if traces health | jq -e '.result.resourceSpans | length > 0' >/dev/null 2>&1; then health=yes; else health=no; fi
+      if [ "$(kubectl get deployment health -n shop -o json | jq '.status.readyReplicas // 0')" = 1 ]; then sends='still sends'; else sends='does not run'; fi
+      found="health $sends, the collector $works, traces of health: $health"
+      echo "$found"
+      [ "$found" = 'health still sends, the collector works for Jaeger, traces of health: no' ]

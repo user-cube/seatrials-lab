@@ -1,0 +1,79 @@
+title: Prepare each new namespace automatically
+domain: Platform APIs and Self-Service Capabilities
+minutes: 11
+lab: cluster
+topics: [automation-frameworks, multi-tenancy]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  When a team gets a namespace, somebody adds a quota and a network policy by hand,
+  and sometimes forgets. Kyverno runs in the cluster: use it to create the two for
+  each new namespace of a team.
+
+  A namespace of a team has the label `team`, with the name of the team.
+
+  ## Requirements
+
+  - Each new namespace with the label `team` gets the ResourceQuota `team`: 10 Pods, and `2Gi` of memory in the requests
+  - It also gets the NetworkPolicy `same-namespace`: every Pod accepts only connections from Pods of the same namespace
+  - A namespace without the label gets nothing
+  - When somebody deletes one of the two objects, it comes back
+  - Create the namespace `payments` for the team `blue`, and the namespace `scratch` without the label
+
+  Kyverno can not create a kind of object without the permission for it.
+
+setup:
+  - nodes: [lab-cp]
+    script: kyverno.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The new namespace has its quota
+    points: 3
+    node: lab-cp
+    expected: "payments of blue: 10 Pods, 2Gi"
+    run: |
+      found="payments of $(kubectl get namespace payments -o jsonpath='{.metadata.labels.team}' 2>/dev/null): $(kubectl get resourcequota team -n payments -o json 2>/dev/null | jq -rn '[inputs][0] | if . == null then "no ResourceQuota team" else "\(.spec.hard.pods // .spec.hard["count/pods"]) Pods, \(.spec.hard["requests.memory"] // .spec.hard.memory)" end')"
+      echo "$found"
+      [ "$found" = 'payments of blue: 10 Pods, 2Gi' ]
+  - name: The new namespace has its network policy
+    points: 3
+    node: lab-cp
+    expected: "all the Pods, Ingress, from Pods of the same namespace"
+    run: |
+      found=$(kubectl get networkpolicy same-namespace -n payments -o json 2>/dev/null | jq -r '"\(if (.spec.podSelector | length) == 0 then "all the Pods" else "some Pods" end), \(.spec.policyTypes | join("+")), \(if .spec.ingress == [{"from": [{"podSelector": {}}]}] then "from Pods of the same namespace" else "from others" end)"')
+      echo "${found:-no NetworkPolicy same-namespace in payments}"
+      [ "$found" = 'all the Pods, Ingress, from Pods of the same namespace' ]
+  - name: It works for the next namespaces too, and only with the label
+    points: 4
+    node: lab-cp
+    expected: "a new namespace with a team: 2 objects, one that was deleted: comes back, scratch: 0 objects"
+    run: |
+      count() { echo $(( $(kubectl get resourcequota team -n "$1" -o name 2>/dev/null | wc -l) + $(kubectl get networkpolicy same-namespace -n "$1" -o name 2>/dev/null | wc -l) )); }
+      name=check-$RANDOM
+      kubectl create -f - >/dev/null 2>&1 <<< "{\"apiVersion\":\"v1\",\"kind\":\"Namespace\",\"metadata\":{\"name\":\"$name\",\"labels\":{\"team\":\"check\"}}}"
+      for i in 1 2 3 4 5 6 7 8; do sleep 1; [ "$(count $name)" = 2 ] && break; done
+      new=$(count $name); back='does not come back'
+      if [ "$new" = 2 ]; then
+        kubectl delete resourcequota team -n $name >/dev/null 2>&1
+        for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; [ "$(count $name)" = 2 ] && { back='comes back'; break; }; done
+      fi
+      kubectl delete namespace $name --wait=false >/dev/null 2>&1
+      if kubectl get namespace scratch >/dev/null 2>&1; then other="$(count scratch) objects"; else other='does not exist'; fi
+      found="a new namespace with a team: $new objects, one that was deleted: $back, scratch: $other"
+      echo "$found"
+      [ "$found" = 'a new namespace with a team: 2 objects, one that was deleted: comes back, scratch: 0 objects' ]

@@ -1,0 +1,73 @@
+title: Design an API for the web services of the teams
+domain: Platform APIs and Self-Service Capabilities
+minutes: 10
+lab: cluster
+topics: [custom-resource-definitions]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The platform needs its own type of object, so that a team asks for a web service
+  with only a few fields. Create the type, and then the first object. There is no
+  controller yet: another team writes it.
+
+  ## Requirements
+
+  - The type is `WebService`, in the group `platform.example.com` and the version `v1alpha1`. The plural is `webservices`, and `kubectl get ws` works too. Its objects are in a namespace
+  - `spec.image` is a text, and it is mandatory
+  - `spec.tier` is `basic` or `gold`. It is `basic` when nobody says it
+  - `spec.replicas` is a number from 1 to 5. It is 1 when nobody says it
+  - The API refuses a `gold` service with fewer than 2 replicas, with the message `A service of the tier gold needs 2 replicas or more`
+  - `kubectl get webservices` shows the columns `TIER` and `REPLICAS`
+  - The controller writes the text `status.address`, and only through the subresource `status`
+  - The WebService `cart` in the namespace `shop` has the image `nginx:alpine`, the tier `gold` and 2 replicas
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The type exists, and its columns too
+    points: 3
+    node: lab-cp
+    expected: "WebService (ws), Namespaced, v1alpha1, columns: Tier=gold Replicas=2"
+    run: |
+      found=$(kubectl get crd webservices.platform.example.com -o json 2>/dev/null | jq -r '"\(.spec.names.kind) (\(.spec.names.shortNames // [] | join(" "))), \(.spec.scope), \([.spec.versions[] | select(.served) | .name] | join(" "))"')
+      table=$(kubectl get webservices.platform.example.com cart -n shop 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i } NR == 2 { print "Tier=" (c["TIER"] ? $c["TIER"] : "") " Replicas=" (c["REPLICAS"] ? $c["REPLICAS"] : "") }')
+      found="${found:-no type WebService}, columns: ${table:-no object cart in shop}"
+      echo "$found"
+      [ "$found" = 'WebService (ws), Namespaced, v1alpha1, columns: Tier=gold Replicas=2' ]
+  - name: The API completes what is missing, and refuses what is wrong
+    points: 4
+    node: lab-cp
+    expected: "only an image: basic 1, no image: refused, tier silver: refused, 0 and 6 replicas: refused refused"
+    run: |
+      try() { printf '{"apiVersion":"platform.example.com/v1alpha1","kind":"WebService","metadata":{"name":"check","namespace":"shop"},"spec":%s}' "$1" | kubectl create --dry-run=server -o json -f - 2>/dev/null | jq -r '"\(.spec.tier) \(.spec.replicas)"' | grep . || echo refused; }
+      found="only an image: $(try '{"image":"a"}'), no image: $(try '{"tier":"basic"}'), tier silver: $(try '{"image":"a","tier":"silver"}'), 0 and 6 replicas: $(try '{"image":"a","replicas":0}') $(try '{"image":"a","replicas":6}')"
+      echo "$found"
+      [ "$found" = 'only an image: basic 1, no image: refused, tier silver: refused, 0 and 6 replicas: refused refused' ]
+  - name: A gold service needs 2 replicas, and the controller has its status
+    points: 3
+    node: lab-cp
+    expected: "gold with 1: A service of the tier gold needs 2 replicas or more, gold with 2: accepted, a normal write in status: ignored, address is a string"
+    run: |
+      try() { printf '{"apiVersion":"platform.example.com/v1alpha1","kind":"WebService","metadata":{"name":"check","namespace":"shop"},"spec":{"image":"a","tier":"gold","replicas":%s},"status":{"address":"x"}}' "$1" | kubectl create --dry-run=server -o json -f - 2>&1; }
+      message='A service of the tier gold needs 2 replicas or more'
+      if try 1 | grep -q "$message"; then one=$message; else one='another answer'; fi
+      two=$(try 2); if jq -e . <<< "$two" >/dev/null 2>&1; then ok=accepted; else ok=refused; two='{"status":"error"}'; fi
+      if jq -e '.status == null' <<< "$two" >/dev/null; then write=ignored; else write='not ignored'; fi
+      found="gold with 1: $one, gold with 2: $ok, a normal write in status: $write, address is a $(kubectl get crd webservices.platform.example.com -o json 2>/dev/null | jq -r '.spec.versions[] | select(.name == "v1alpha1") | .schema.openAPIV3Schema.properties.status.properties.address.type')"
+      echo "$found"
+      [ "$found" = "gold with 1: $message, gold with 2: accepted, a normal write in status: ignored, address is a string" ]

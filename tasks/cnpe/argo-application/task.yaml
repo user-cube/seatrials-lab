@@ -1,0 +1,78 @@
+title: Deploy an application from Git with Argo CD
+domain: GitOps and Continuous Delivery
+minutes: 8
+lab: cluster
+topics: [gitops-workflows]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Deploy the application of the Git repository `http://git.platform/shop.git` with
+  Argo CD. The manifests are in the folder `deploy` of the branch `main`.
+
+  Argo CD runs in the namespace `argocd`, without its web page. It looks at the
+  repository every 20 seconds. You can clone the repository on `lab-cp`, and push
+  to it without a password.
+
+  ## Requirements
+
+  - An Application `shop` in the namespace `argocd` deploys the folder to the namespace `shop`, which Argo CD creates
+  - A commit goes to the cluster alone, and Argo CD also deletes what is no longer in Git
+  - Argo CD undoes a change that somebody makes by hand in the cluster
+  - The Deployment `web` has 3 replicas, and this number is in Git
+
+setup:
+  - nodes: [lab-cp]
+    script: git.sh
+  - nodes: [lab-cp]
+    script: argocd.sh
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Application takes the folder of the repository to the cluster
+    points: 4
+    node: lab-cp
+    expected: "deploy of main in http://git.platform/shop.git to shop: Synced, Healthy"
+    run: |
+      found=$(kubectl get applications.argoproj.io shop -n argocd -o json 2>/dev/null | jq -r '(.spec.source // .spec.sources[0]) as $s | "\($s.path | rtrimstr("/") | ltrimstr("./")) of \($s.targetRevision // "HEAD" | sub("HEAD"; "main")) in \($s.repoURL) to \(.spec.destination.namespace): \(.status.sync.status // "Unknown"), \(.status.health.status // "Unknown")"')
+      echo "${found:-no Application shop in argocd}"
+      [ "$found" = 'deploy of main in http://git.platform/shop.git to shop: Synced, Healthy' ]
+  - name: The number of replicas comes from Git
+    points: 3
+    node: lab-cp
+    expected: "3 in Git, 3 ready in the cluster"
+    run: |
+      tmp=$(mktemp -d); git -C /srv/git/shop.git archive main 2>/dev/null | tar -x -C "$tmp"
+      found="$(yq -N 'select(.kind == "Deployment" and .metadata.name == "web") | .spec.replicas' "$tmp"/deploy/*) in Git, $(kubectl get deployment web -n shop -o json 2>/dev/null | jq -n '[inputs][0].status.readyReplicas // 0') ready in the cluster"
+      echo "$found"
+      [ "$found" = '3 in Git, 3 ready in the cluster' ]
+  - name: Argo CD undoes a change by hand, and deletes what is not in Git
+    points: 3
+    node: lab-cp
+    expected: "a label changed by hand: comes back, prune: true"
+    run: |
+      prune=$(kubectl get applications.argoproj.io shop -n argocd -o json 2>/dev/null | jq '.spec.syncPolicy.automated.prune // false')
+      back='does not come back'
+      if kubectl patch service web -n shop --type merge -p '{"spec":{"selector":{"app":"check"}}}' >/dev/null 2>&1; then
+        for _ in $(seq 20); do
+          sleep 1
+          [ "$(kubectl get service web -n shop -o jsonpath='{.spec.selector.app}')" = web ] && { back='comes back'; break; }
+        done
+        [ "$back" = 'comes back' ] || kubectl patch service web -n shop --type merge -p '{"spec":{"selector":{"app":"web"}}}' >/dev/null
+      fi
+      found="a label changed by hand: $back, prune: ${prune:-false}"
+      echo "$found"
+      [ "$found" = 'a label changed by hand: comes back, prune: true' ]

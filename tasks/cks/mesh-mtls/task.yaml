@@ -10,6 +10,9 @@ also:
   ica:
     domain: Securing Workloads
     topics: [mutual-tls]
+  cnpe:
+    domain: Security and Policy Enforcement
+    topics: [service-communication]
 
 statement: |
   ## Node
