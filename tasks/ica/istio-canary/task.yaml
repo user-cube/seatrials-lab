@@ -1,0 +1,62 @@
+title: Upgrade Istio with a second control plane
+domain: Installation, Upgrade and Configuration
+minutes: 8
+lab: cluster
+topics: [istio-upgrades]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Istio `1.30.10` runs in the cluster, with the revision `1-30-10`. The
+  namespaces `shop` and `bank` are in its mesh.
+
+  Start a canary upgrade: install Istio `1.31.6` next to the old one, and move
+  only `shop` to it. The namespace `bank` moves next week.
+
+  The program `istioctl` on `lab-cp` has the version `1.31.6`. This lab has little
+  memory, so give the file `/opt/small.yaml` to the installation too.
+
+  ## Requirements
+
+  - The new control plane has the revision `1-31-6`, and the old one still runs
+  - Every Pod of `shop` has the proxy of the version `1.31.6`, also the Pods that come later
+  - The Pods of `bank` keep the proxy `1.30.10`, and `web` in `shop` still reaches `ledger` in `bank`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: Both control planes run
+    points: 4
+    node: lab-cp
+    expected: "1-30-10: 1.30.10 ready, 1-31-6: 1.31.6 ready"
+    run: |
+      all=$(kubectl get deployments -n istio-system -l app=istiod -o json 2>/dev/null)
+      found=$(jq -r '[.items | sort_by(.metadata.labels["istio.io/rev"])[] | "\(.metadata.labels["istio.io/rev"]): \(.spec.template.spec.containers[0].image | capture(":(?<v>[0-9.]+)").v) \(if (.status.readyReplicas // 0) > 0 then "ready" else "not ready" end)"] | join(", ")' <<< "$all")
+      echo "${found:-no control plane}"
+      [ "$found" = '1-30-10: 1.30.10 ready, 1-31-6: 1.31.6 ready' ]
+  - name: Only shop uses the new version
+    points: 6
+    node: lab-cp
+    expected: "shop: 1.31.6, new Pod of shop: 1.31.6, bank: 1.30.10, web to ledger: 200"
+    run: |
+      proxy='((.spec.containers + (.spec.initContainers // []))[] | select(.name == "istio-proxy") | .image | capture(":(?<v>[0-9.]+)").v) // "no proxy"'
+      now() { kubectl get pods -n "$1" -o json | jq -r "[.items[] | select(.metadata.deletionTimestamp == null) | $proxy] | unique | join(\" and \")"; }
+      new=$(kubectl run pod-of-the-check -n shop --image=nginx:alpine --dry-run=server -o json 2>/dev/null | jq -r "$proxy")
+      code=$(kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://ledger.bank 2>/dev/null)
+      found="shop: $(now shop), new Pod of shop: ${new:-refused}, bank: $(now bank), web to ledger: ${code:-no answer}"
+      echo "$found"
+      [ "$found" = 'shop: 1.31.6, new Pod of shop: 1.31.6, bank: 1.30.10, web to ledger: 200' ]

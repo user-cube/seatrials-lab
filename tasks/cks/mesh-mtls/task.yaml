@@ -7,6 +7,9 @@ also:
   ckne:
     domain: Network Security and Policy
     topics: [network-encryption]
+  ica:
+    domain: Securing Workloads
+    topics: [mutual-tls]
 
 statement: |
   ## Node

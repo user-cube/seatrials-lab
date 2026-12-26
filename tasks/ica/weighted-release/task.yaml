@@ -1,0 +1,72 @@
+title: Release new versions with little risk
+domain: Traffic Management
+minutes: 8
+lab: cluster
+topics: [traffic-shifting]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Two applications of the namespace `shop` have a new version, `v2`, next to `v1`.
+  For each one, a DestinationRule already has the subsets `v1` and `v2`. Today,
+  half of the requests go to the new version, and this is too much.
+
+  - `reviews`: a small part of the users tries the new version
+  - `orders`: nobody uses the new version yet, but it gets a copy of the real requests
+
+  Create a VirtualService for each one, with the name of the Service.
+
+  ## Requirements
+
+  - `reviews`: 90% of the requests go to `v1`, and 10% to `v2`
+  - `orders`: every answer comes from `v1`, and `v2` gets a copy of all the requests
+  - The number of Pods does not change
+
+  The answer has the version. The log of each Pod shows the requests that it got:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s http://orders/test
+  kubectl logs -n shop deploy/orders-v2 -c nginx --tail=3
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: 10% of the requests go to the new reviews
+    points: 5
+    node: lab-cp
+    expected: "300 requests: 90% to v1 and 10% to v2, more or less, with 1 Pod each"
+    run: |
+      all=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'i=0; while [ $i -lt 300 ]; do curl -s -m 5 http://reviews/; i=$((i+1)); done' 2>/dev/null | awk '{print $2}')
+      one=$(grep -c v1 <<< "$all" || true); two=$(grep -c v2 <<< "$all" || true)
+      pods=$(kubectl get deployments reviews-v1 reviews-v2 -n shop -o json | jq -r '[.items[].spec.replicas] | unique | join(" and ")')
+      # With 300 requests, 10% is between 4% and 18% almost always.
+      if [ $((one + two)) = 300 ] && [ "$two" -ge 12 ] && [ "$two" -le 54 ]; then said='90% to v1 and 10% to v2, more or less'; else said="$one to v1 and $two to v2"; fi
+      found="300 requests: $said, with $pods Pod each"
+      echo "$found"
+      [ "$found" = '300 requests: 90% to v1 and 10% to v2, more or less, with 1 Pod each' ]
+  - name: The new orders gets only copies
+    points: 5
+    node: lab-cp
+    expected: "20 requests: 20 answers from v1, 20 copies in v2"
+    run: |
+      id=check-$RANDOM$RANDOM
+      one=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'i=0; while [ $i -lt 20 ]; do curl -s -m 5 "http://orders/$1"; i=$((i+1)); done' sh "$id" 2>/dev/null | grep -c ' v1 ' || true)
+      sleep 2
+      copies=$(kubectl logs -n shop deploy/orders-v2 -c nginx --since=60s 2>/dev/null | grep -c "$id" || true)
+      echo "20 requests: $one answers from v1, $copies copies in v2"
+      [ "$one $copies" = '20 20' ]

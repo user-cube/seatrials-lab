@@ -1,0 +1,67 @@
+title: Connect the mesh to an application on two machines
+domain: Traffic Management
+minutes: 8
+lab: cluster
+topics: [external-workloads]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  An old application, `billing`, does not run in Kubernetes. It runs on two
+  machines, with the addresses `10.110.0.11` and `10.110.0.12`, on the port
+  `9000`. In this lab, they are the nodes themselves.
+
+  The mesh refuses every address that it does not know, so the Pods of `shop`
+  can not use it. Add it to the mesh with a ServiceEntry called `billing`, in the
+  namespace `shop`.
+
+  ## Requirements
+
+  - The Pods of `shop` reach it at `http://billing.internal`, on the port `80`
+  - The requests go to both machines
+  - Only the namespace `shop` can use it. The Pods of `blog`, also in the mesh, can not
+
+  The proxies answer the DNS queries of the Pods, so the name works as soon as
+  Istio knows it. To try it:
+
+  ```bash
+  kubectl exec -n shop deploy/web -c nginx -- curl -s http://billing.internal
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-cp, lab-w1]
+    script: machine.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: shop reaches both machines
+    points: 6
+    node: lab-cp
+    expected: "20 requests: 20 answers, from lab-cp and lab-w1"
+    run: |
+      all=$(kubectl exec -n shop deploy/web -c nginx -- sh -c 'for i in $(seq 20); do curl -s -m 5 http://billing.internal/; done' 2>/dev/null | grep '^billing on')
+      found="20 requests: $(grep -c billing <<< "$all" || true) answers, from $(awk '{print $3}' <<< "$all" | sort -u | paste -sd' ' | sed 's/ / and /')"
+      echo "$found"
+      [ "$found" = '20 requests: 20 answers, from lab-cp and lab-w1' ]
+  - name: Only shop can use it
+    points: 4
+    node: lab-cp
+    expected: "shop: connected, blog: refused, unknown addresses: refused"
+    run: |
+      try() { if kubectl exec -n "$1" deploy/web -c nginx -- curl -sf -m 5 "$2" 2>/dev/null | grep -q '^billing on'; then echo connected; else echo refused; fi; }
+      found="shop: $(try shop http://billing.internal/), blog: $(try blog http://billing.internal/), unknown addresses: $(try blog http://10.110.0.12:9000/)"
+      echo "$found"
+      [ "$found" = 'shop: connected, blog: refused, unknown addresses: refused' ]

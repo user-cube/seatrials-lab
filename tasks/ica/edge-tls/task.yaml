@@ -1,0 +1,72 @@
+title: Use HTTPS in the ingress gateway
+domain: Securing Workloads
+minutes: 9
+lab: cluster
+topics: [edge-tls, ingress-traffic]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Gateway `shop`, in the namespace `shop`, opens two hosts with HTTP and no
+  encryption: `shop.example.com`, for the users, and `partners.example.com`, for
+  other companies. The VirtualServices behind it already work.
+
+  Change the Gateway to use HTTPS. The directory `/opt/tls` on `lab-cp` has the
+  certificates, with the private key of each one in the file that ends in `.private`.
+
+  The nodes send the port `30080` to the port `80` of the ingress gateway, and
+  `30443` to `443`.
+
+  ## Requirements
+
+  - `https://shop.example.com` answers with the certificate `shop.crt`
+  - `http://shop.example.com` sends the user to HTTPS, with a `301`
+  - `https://partners.example.com` answers with `partners.crt`, and only to clients with a certificate signed by `clients-ca.crt`
+  - `partners.example.com` does not answer with HTTP any more
+
+  To try a request:
+
+  ```bash
+  curl --cacert /opt/tls/ca.crt --resolve shop.example.com:30443:10.110.0.11 https://shop.example.com:30443
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The host of the shop uses HTTPS
+    points: 5
+    node: lab-cp
+    expected: "HTTPS: web v1 /cart, HTTP: 301 to https"
+    run: |
+      https=$(curl -s -m 5 --cacert /opt/tls/ca.crt --resolve shop.example.com:30443:10.110.0.11 https://shop.example.com:30443/cart || true)
+      http=$(curl -s -m 5 -o /dev/null -w '%{http_code} to %{redirect_url}' -H 'Host: shop.example.com' http://10.110.0.11:30080/ | sed 's/:.*//' || true)
+      found="HTTPS: ${https:-no answer}, HTTP: $http"
+      echo "$found"
+      [ "$found" = 'HTTPS: web v1 /cart, HTTP: 301 to https' ]
+  - name: The host of the partners asks for a certificate
+    points: 5
+    node: lab-cp
+    expected: "with a certificate: api v1 /, without: refused, with another one: refused, HTTP: closed"
+    run: |
+      ask() { curl -s -m 5 --cacert /opt/tls/ca.crt --resolve partners.example.com:30443:10.110.0.11 "$@" https://partners.example.com:30443/ || echo refused; }
+      good=$(ask --cert /opt/tls/client.crt --key /opt/tls/client.private)
+      none=$(ask); other=$(ask --cert /opt/tls/shop.crt --key /opt/tls/shop.private)
+      code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: partners.example.com' http://10.110.0.11:30080/ || true)
+      case $code in 404 | 000) http=closed ;; *) http=$code ;; esac
+      found="with a certificate: $good, without: $none, with another one: $other, HTTP: $http"
+      echo "$found"
+      [ "$found" = 'with a certificate: api v1 /, without: refused, with another one: refused, HTTP: closed' ]

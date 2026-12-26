@@ -1,0 +1,74 @@
+title: Repair the routes of an application
+domain: Troubleshooting
+minutes: 9
+lab: cluster
+topics: [configuration-problems]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Somebody changed the objects of Istio in the namespace `shop` yesterday, and three
+  things stopped:
+
+  - `http://shop.example.com` does not answer from outside. The port `30080` of each node goes to the port `80` of the ingress gateway
+  - The requests to `reviews` with the header `x-group: beta` get a `503`. They must go to `v2`
+  - `api` must get `/v2/list` when a client asks for `/list`. A VirtualService says so, but it does nothing
+
+  Find the cause of each one, and repair it.
+
+  ## Requirements
+
+  - The three things work again
+  - Change the objects that exist, and do not create others
+  - The Deployments do not change. They are correct
+
+  To try each one:
+
+  ```bash
+  curl -H 'Host: shop.example.com' http://lab-cp:30080
+  kubectl exec -n shop deploy/web -c nginx -- curl -s -H 'x-group: beta' http://reviews
+  kubectl exec -n shop deploy/web -c nginx -- curl -s http://api/list
+  ```
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The shop answers from outside
+    points: 3
+    node: lab-cp
+    expected: "answer: web v1 /cart"
+    run: |
+      found="answer: $(curl -s -m 5 -H 'Host: shop.example.com' http://10.110.0.11:30080/cart || echo none)"
+      echo "$found"
+      [ "$found" = 'answer: web v1 /cart' ]
+  - name: The header chooses the version of reviews
+    points: 3
+    node: lab-cp
+    expected: "beta: reviews v2, no header: reviews v1"
+    run: |
+      all() { kubectl exec -n shop deploy/web -c nginx -- sh -c 'for _ in 1 2 3 4 5 6 7 8; do curl -s -m 5 "$@" http://reviews/; echo; done' sh "$@" 2>/dev/null | awk 'NF {print $1, $2}' | sort -u | paste -sd+; }
+      found="beta: $(all -H 'x-group: beta'), no header: $(all)"
+      echo "$found"
+      [ "$found" = 'beta: reviews v2, no header: reviews v1' ]
+  - name: The rule of api works
+    points: 4
+    node: lab-cp
+    expected: "answer: api v1 /v2/list, 1 VirtualService for api"
+    run: |
+      found="answer: $(kubectl exec -n shop deploy/web -c nginx -- curl -s -m 5 http://api/list 2>/dev/null), $(kubectl get virtualservices.networking.istio.io -n shop -o json | jq '[.items[] | select(any(.spec.hosts[]; startswith("api")))] | length') VirtualService for api"
+      echo "$found"
+      [ "$found" = 'answer: api v1 /v2/list, 1 VirtualService for api' ]

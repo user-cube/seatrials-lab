@@ -1,0 +1,67 @@
+title: Repair the control plane of Istio
+domain: Troubleshooting
+minutes: 8
+lab: cluster
+topics: [control-plane-problems]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  After the maintenance of last night, the applications of the namespace `shop`
+  still answer, but nobody can change anything:
+
+  - The Deployment `orders` asks for `3` Pods, and has only `1`
+  - The cluster refuses each new VirtualService with an error
+
+  Find what is wrong in the control plane of Istio, and repair it. There is more
+  than one cause.
+
+  ## Requirements
+
+  - `istiod` runs in `istio-system`, and accepts new objects of Istio
+  - The `3` Pods of `orders` are ready, each one with the proxy
+  - Istio still checks the new objects and still adds the proxy by itself. Do not remove the webhooks, and do not install Istio again
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: istiod runs, and checks the new objects
+    points: 6
+    node: lab-cp
+    expected: "istiod: 1 ready, good VirtualService: accepted, bad VirtualService: refused by Istio"
+    run: |
+      try() {
+        kubectl apply --dry-run=server -f - 2>&1 <<EOF
+      {"apiVersion": "networking.istio.io/v1", "kind": "VirtualService", "metadata": {"name": "object-of-the-check", "namespace": "shop"}, "spec": {"hosts": ["orders"], "http": [$1]}}
+      EOF
+      }
+      out=$(try '{"route": [{"destination": {"host": "orders"}}]}')
+      case $out in *'created (server dry run)'*) good=accepted ;; *) good=refused ;; esac
+      out=$(try '{"timeout": "2s"}')
+      case $out in *'created (server dry run)'*) bad=accepted ;; *'denied the request'*) bad='refused by Istio' ;; *) bad='no answer from Istio' ;; esac
+      found="istiod: $(kubectl get deployment istiod -n istio-system -o json | jq '.status.readyReplicas // 0') ready, good VirtualService: $good, bad VirtualService: $bad"
+      echo "$found"
+      [ "$found" = 'istiod: 1 ready, good VirtualService: accepted, bad VirtualService: refused by Istio' ]
+  - name: The Pods of orders run with the proxy
+    points: 4
+    node: lab-cp
+    expected: "3 of 3 Pods ready with the proxy"
+    run: |
+      proxy='any((.spec.containers + (.spec.initContainers // []))[]; .name == "istio-proxy")'
+      found="$(kubectl get pods -n shop -l app=orders -o json | jq "[.items[] | select(.metadata.deletionTimestamp == null and $proxy and any(.status.conditions[]?; .type == \"Ready\" and .status == \"True\"))] | length") of $(kubectl get deployment orders -n shop -o jsonpath='{.spec.replicas}') Pods ready with the proxy"
+      echo "$found"
+      [ "$found" = '3 of 3 Pods ready with the proxy' ]

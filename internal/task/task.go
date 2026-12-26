@@ -26,6 +26,9 @@ type Exam struct {
 	Title string `yaml:"title"`
 	// Pass is the percentage that passes the exam.
 	Pass int `yaml:"pass"`
+	// Experimental exams are at an early stage: nobody is reviewing their
+	// tasks yet, so they can contain several mistakes.
+	Experimental bool `yaml:"experimental"`
 	// Domains of the curriculum and their weight in the exam.
 	Domains map[string]int `yaml:"domains"`
 	// Docs are the sites that the browser of the real exam can open.
