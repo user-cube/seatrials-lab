@@ -63,7 +63,7 @@ An open lab has no task: you choose the nodes, and do what you want with them.
 | `seatrials open --delete` | Deletes the open lab, and nothing else |
 
 - The nodes are `open-cp1`, `open-cp2`, `open-w1` and so on. With more than one master there is also `open-lb`, the load balancer. Open a shell with `seatrials ssh open-cp1`.
-- You can have 1, 3 or 5 masters, and up to 10 workers. Each node uses up to 2 GB of memory, and the tool asks you first when they need too much of your computer.
+- You can have 1, 3 or 5 masters, and up to 10 workers. Each node uses up to 2 GB of memory, or 3 GB with many tools, as for the CAPA and the CNPE, and the tool asks you first when they need too much of your computer.
 - You have one open lab at a time, and it is not the lab of the tasks. When you start a task, the open lab stops and keeps your work. `seatrials open` brings it back.
 - `--tools` takes exams, tools or both, such as `cks,helm`. The lab takes longer to create:
 
@@ -72,8 +72,31 @@ An open lab has no task: you choose the nodes, and do what you want with them.
   | `cka`, `ckad` | Helm, metrics-server, a default StorageClass, and Traefik for Ingress and the Gateway API, in the port 30080 of every node |
   | `cks` | Falco, gVisor (the RuntimeClass `gvisor`), kube-bench, Trivy and bom |
   | `ckne` | Cilium with Hubble in the place of Calico, Istio, and the Gateway API. The programs `cilium` and `istioctl` |
+  | `ica` | Istio, Helm and the Gateway API. The program `istioctl` |
+  | `pca` | Prometheus, Alertmanager, the Pushgateway and the exporters of the nodes and of Kubernetes, with Helm |
+  | `cca` | Cilium with Hubble in the place of Calico, and the Gateway API. The program `cilium` |
+  | `cgoa` | Argo CD and Flux. The programs `argocd` and `flux` |
+  | `capa` | Argo CD, Rollouts, Workflows and Events. The programs `argocd` and `argo`, and `kubectl argo rollouts` |
+  | `kca` | Kyverno and Helm. The program `kyverno` |
+  | `otca` | The OpenTelemetry Collector, which sends its traces to Jaeger |
+  | `cba` | The example application of Backstage |
+  | `cnpa`, `cnpe` | Argo CD, Argo Rollouts, Tekton, Crossplane, Kyverno and Prometheus, with Helm |
 
-  One by one: `cilium`, `helm`, `metrics-server`, `storage`, `gateway-api`, `traefik`, `istio`, `falco`, `gvisor`, `kube-bench`, `trivy` and `bom`.
+  One by one: `cilium`, `helm`, `metrics-server`, `storage`, `gateway-api`, `traefik`, `istio`, `falco`, `gvisor`, `kube-bench`, `trivy`, `bom`, `argocd`, `argo-rollouts`, `argo-workflows`, `argo-events`, `flux`, `tekton`, `crossplane`, `kyverno`, `prometheus`, `opentelemetry` and `backstage`.
+
+  The LFCS has no cluster: use `--empty` for Linux machines.
+
+- Some tools have a page. To open one in the browser of your computer, run `eval "$(seatrials env)"`, then its command, and leave it running:
+
+  | Tool | Command | Address |
+  |---|---|---|
+  | Argo CD | `kubectl port-forward -n argocd svc/argocd-server 8443:443` | <https://localhost:8443>, user `admin` |
+  | Argo Workflows | `kubectl port-forward -n argo svc/argo-server 2746` | <https://localhost:2746> |
+  | Prometheus | `kubectl port-forward -n monitoring svc/prometheus-server 9090:80` | <http://localhost:9090> |
+  | Jaeger | `kubectl port-forward -n tracing svc/jaeger 16686` | <http://localhost:16686> |
+  | Backstage | `kubectl port-forward -n backstage svc/backstage 7007` | <http://localhost:7007> |
+
+  The password of Argo CD: `argocd admin initial-password -n argocd`, in `open-cp1`. Inside the nodes, Argo CD answers in the port 30443, Argo Workflows in 30746, Prometheus in 30090, Alertmanager in 30093, the Pushgateway in 30091 and Jaeger in 30686.
 
 - `--kubernetes` takes 1.37, 1.36 or 1.35, and gives the newest patch of it. The first lab of each version takes longer, because the tool prepares a node and keeps it.
 - With `--empty` and more than one master, `open-lb` is also a clean machine: the load balancer is part of the work.

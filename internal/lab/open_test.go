@@ -188,9 +188,15 @@ func TestOpenShape(t *testing.T) {
 	if o := (&state.Open{Masters: 3, Workers: 5}); TooMuch(o, 32) || !TooMuch(o, 24) || TooMuch(o, 0) {
 		t.Error("17 GB fit in 32, and not in 24")
 	}
+	for tools, want := range map[string]int{"": 7, "helm,argocd,flux": 7, "argocd,kyverno,prometheus": 10, "argocd,argo-workflows": 10} {
+		if got := OpenMemory(&state.Open{Masters: 3, Tools: tools}); got != want {
+			t.Errorf("%q: %d GB, want %d", tools, got, want)
+		}
+	}
 }
 
 // The tools are the ones of the tasks. A new version must go to both places.
+// No task uses the scripts in alone.
 func TestToolsMatchTheTasks(t *testing.T) {
 	var all strings.Builder
 	err := fs.WalkDir(tasks.FS, ".", func(path string, d fs.DirEntry, err error) error {
@@ -205,6 +211,7 @@ func TestToolsMatchTheTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := regexp.MustCompile(`[0-9a-f]{64}|version[= ]v?[0-9.]+|image: \S+|/v[0-9.]+/`)
+	alone := []string{"argocd", "argocd-cli", "argo-workflows", "argo-cli", "argo-events", "kyverno-cli", "prometheus", "backstage"}
 	used := map[string]bool{}
 	for _, tool := range Tools {
 		for _, name := range slices.Concat(tool.Nodes, tool.Masters, tool.Cluster) {
@@ -214,7 +221,7 @@ func TestToolsMatchTheTasks(t *testing.T) {
 				t.Error(err)
 			}
 			for _, p := range pinned.FindAllString(string(raw), -1) {
-				if !strings.Contains(all.String(), p) {
+				if !slices.Contains(alone, name) && !strings.Contains(all.String(), p) {
 					t.Errorf("%s has %q, and no task has it", name, p)
 				}
 			}
@@ -253,12 +260,18 @@ func TestParseTools(t *testing.T) {
 		"cks,helm":            "helm,falco,gvisor,kube-bench,trivy,bom",
 		"cka,ckad":            "helm,metrics-server,storage,gateway-api,traefik",
 		"ckne,metrics-server": "cilium,metrics-server,gateway-api,istio",
+		"prometheus":          "helm,prometheus",
+		"cgoa,kca":            "helm,argocd,flux,kyverno",
+		"cnpe":                "helm,argocd,argo-rollouts,tekton,crossplane,kyverno,prometheus",
 	} {
 		if got, err := ParseTools(list); err != nil || got != want {
 			t.Errorf("%q: got %q, %v", list, got, err)
 		}
 	}
 	if _, err := ParseTools("helm,vault"); err == nil || !strings.Contains(err.Error(), "vault") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := ParseTools("lfcs"); err == nil || !strings.Contains(err.Error(), "--empty") {
 		t.Errorf("got %v", err)
 	}
 	for _, set := range Toolsets {
