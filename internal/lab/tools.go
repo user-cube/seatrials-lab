@@ -3,6 +3,7 @@ package lab
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,6 +22,8 @@ type Tool struct {
 	Nodes, Masters, Cluster []string
 	// Needs is another tool that this one does not work without.
 	Needs string
+	// Big is how much a tool counts for NodeMemory: 1 is some hundreds of MB.
+	Big int
 }
 
 // Tools lists them in the order that they are installed: the network first.
@@ -31,12 +34,23 @@ var Tools = []Tool{
 	{ID: "storage", Name: "StorageClass", Cluster: []string{"storage"}},
 	{ID: "gateway-api", Name: "Gateway API", Cluster: []string{"gateway-api"}},
 	{ID: "traefik", Name: "Traefik", Cluster: []string{"traefik"}, Needs: "gateway-api"},
-	{ID: "istio", Name: "Istio", Masters: []string{"istioctl"}, Cluster: []string{"istio"}},
+	{ID: "istio", Name: "Istio", Masters: []string{"istioctl"}, Cluster: []string{"istio"}, Big: 1},
 	{ID: "falco", Name: "Falco", Nodes: []string{"falco"}},
 	{ID: "gvisor", Name: "gVisor", Nodes: []string{"gvisor"}, Cluster: []string{"runtime-class"}},
 	{ID: "kube-bench", Name: "kube-bench", Nodes: []string{"kube-bench"}},
 	{ID: "trivy", Name: "Trivy", Masters: []string{"trivy"}},
 	{ID: "bom", Name: "bom", Masters: []string{"bom"}},
+	{ID: "argocd", Name: "Argo CD", Masters: []string{"argocd-cli"}, Cluster: []string{"argocd"}, Big: 1},
+	{ID: "argo-rollouts", Name: "Argo Rollouts", Masters: []string{"argo-rollouts-cli"}, Cluster: []string{"argo-rollouts"}},
+	{ID: "argo-workflows", Name: "Argo Workflows", Masters: []string{"argo-cli"}, Cluster: []string{"argo-workflows"}, Big: 2},
+	{ID: "argo-events", Name: "Argo Events", Cluster: []string{"argo-events"}},
+	{ID: "flux", Name: "Flux", Masters: []string{"flux-cli"}, Cluster: []string{"flux"}},
+	{ID: "tekton", Name: "Tekton", Masters: []string{"tekton-cli"}, Cluster: []string{"tekton"}, Big: 1},
+	{ID: "crossplane", Name: "Crossplane", Cluster: []string{"crossplane"}, Needs: "helm", Big: 1},
+	{ID: "kyverno", Name: "Kyverno", Masters: []string{"kyverno-cli"}, Cluster: []string{"kyverno"}, Big: 1},
+	{ID: "prometheus", Name: "Prometheus", Cluster: []string{"prometheus"}, Needs: "helm", Big: 1},
+	{ID: "opentelemetry", Name: "OpenTelemetry", Cluster: []string{"opentelemetry"}},
+	{ID: "backstage", Name: "Backstage", Cluster: []string{"backstage"}, Big: 1},
 }
 
 // Toolset names the tools of an exam.
@@ -50,6 +64,15 @@ var Toolsets = []Toolset{
 	{[]string{"cka", "ckad"}, "helm,metrics-server,storage,gateway-api,traefik"},
 	{[]string{"cks"}, "falco,gvisor,kube-bench,trivy,bom"},
 	{[]string{"ckne"}, "cilium,gateway-api,istio"},
+	{[]string{"ica"}, "helm,gateway-api,istio"},
+	{[]string{"pca"}, "helm,prometheus"},
+	{[]string{"cca"}, "cilium,gateway-api"},
+	{[]string{"cgoa"}, "argocd,flux"},
+	{[]string{"capa"}, "argocd,argo-rollouts,argo-workflows,argo-events"},
+	{[]string{"kca"}, "helm,kyverno"},
+	{[]string{"otca"}, "opentelemetry"},
+	{[]string{"cba"}, "backstage"},
+	{[]string{"cnpa", "cnpe"}, "helm,argocd,argo-rollouts,tekton,crossplane,kyverno,prometheus"},
 }
 
 // ParseTools reads a list of tools and exams, such as "cks,helm". The result
@@ -61,9 +84,12 @@ func ParseTools(list string) (string, error) {
 			ids = append(ids, strings.Split(Toolsets[i].Tools, ",")...)
 			continue
 		}
+		if id == "lfcs" {
+			return "", errors.New("the LFCS has no cluster: use --empty, without --tools, for Linux machines")
+		}
 		i := slices.IndexFunc(Tools, func(t Tool) bool { return t.ID == id })
 		if i < 0 {
-			return "", fmt.Errorf("there is no tool %q: use an exam (cka, ckad, cks, ckne) or any of %s", id, strings.Join(toolIDs(), ", "))
+			return "", fmt.Errorf("there is no tool %q: use an exam (%s) or any of %s", id, strings.Join(toolExams(), ", "), strings.Join(toolIDs(), ", "))
 		}
 		ids = append(ids, id)
 		if Tools[i].Needs != "" {
@@ -77,6 +103,14 @@ func ParseTools(list string) (string, error) {
 		}
 	}
 	return strings.Join(in, ","), nil
+}
+
+func toolExams() []string {
+	var ids []string
+	for _, s := range Toolsets {
+		ids = append(ids, s.Exams...)
+	}
+	return ids
 }
 
 func toolIDs() []string {

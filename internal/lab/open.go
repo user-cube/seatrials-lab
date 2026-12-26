@@ -130,9 +130,22 @@ func ValidOpen(o *state.Open) error {
 	return nil
 }
 
+// NodeMemory is the memory of a master or a worker, in GB. Three big tools do
+// not leave enough of the usual one for the cluster.
+func NodeMemory(o *state.Open) int {
+	big := 0
+	for _, t := range ToolsOf(o.Tools) {
+		big += t.Big
+	}
+	if big >= 3 {
+		return nodeMemory + 1
+	}
+	return nodeMemory
+}
+
 // OpenMemory is the memory of all the VMs of an open lab, in GB.
 func OpenMemory(o *state.Open) int {
-	total := nodeMemory * (o.Masters + o.Workers)
+	total := NodeMemory(o) * (o.Masters + o.Workers)
 	if o.Masters > 1 {
 		total += lbMemory
 	}
@@ -531,6 +544,8 @@ func (l *Lab) bootOpen(ctx context.Context, o *state.Open, nodes []OpenNode) err
 		}
 		if n.Role == "balancer" {
 			options = append(options, "--memory", strconv.Itoa(lbMemory))
+		} else if m := NodeMemory(o); m != nodeMemory {
+			options = append(options, "--memory", strconv.Itoa(m))
 		}
 		// Only one VM gives its API to the computer: they would use the same port.
 		if n.Name != endpoint(nodes) {

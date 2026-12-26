@@ -71,7 +71,7 @@ func openCmd() *cobra.Command {
 	cmd.Flags().IntVar(&want.Masters, "masters", 1, "number of control plane nodes: 1, 3 or 5")
 	cmd.Flags().IntVar(&want.Workers, "workers", 1, "number of workers, from 0 to 10")
 	cmd.Flags().BoolVar(&want.Empty, "empty", false, "clean machines, to create the cluster yourself")
-	cmd.Flags().StringVar(&want.Tools, "tools", "", "also install tools: the ones of an exam, such as cks, or a list of yours, such as falco,helm")
+	cmd.Flags().StringVar(&want.Tools, "tools", "", "also install tools: the ones of an exam, such as cks or capa, or a list of yours, such as falco,helm")
 	cmd.Flags().StringVar(&want.Version, "kubernetes", "", "version of Kubernetes: "+strings.Join(lab.Versions, ", ")+" (default "+lab.K8sMinor+")")
 	_ = cmd.RegisterFlagCompletionFunc("kubernetes", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return lab.Versions, cobra.ShellCompDirectiveNoFileComp

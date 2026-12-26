@@ -53,6 +53,9 @@ func TestOpenForm(t *testing.T) {
 	press(tea.KeyRight, tea.KeyRight)
 	shows("‹ CKNE ›", "Cilium, Gateway API, Istio")
 	// The own choice starts with them. Traefik brings the Gateway API, and goes with it.
+	own := m.(openModel)
+	own.set = len(lab.Toolsets) // the last exam, with the tools of the CKNE
+	m = own
 	press(tea.KeyRight, tea.KeyDown)
 	shows("Tools       my own", "▌ ● Cilium", "○ Helm", "● Istio", "space mark")
 	press(tea.KeySpace, tea.KeyRight, tea.KeySpace)

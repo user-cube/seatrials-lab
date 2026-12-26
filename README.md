@@ -58,7 +58,7 @@ seatrials open
 - **Nodes:** 1, 3 or 5 masters, and up to 10 workers. With more than one master, there is a load balancer too.
 - **Cluster:** ready to use, or empty machines to create it yourself with `kubeadm`.
 - **Version:** Kubernetes 1.37, 1.36 or 1.35. Start with an older one to practice an upgrade.
-- **Tools:** the ones of an exam, such as Falco and Trivy for the CKS, or your own choice.
+- **Tools:** the ones of an exam, such as Falco and Trivy for the CKS or Argo CD and Flux for the CGOA, or your own choice. Every exam of the Golden Kubestronaut has its tools, except the LFCS, which needs only empty machines.
 
 You can also say it all in one command:
 
