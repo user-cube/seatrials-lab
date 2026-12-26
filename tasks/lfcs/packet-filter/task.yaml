@@ -1,0 +1,87 @@
+title: Filter and translate the traffic
+domain: Networking
+minutes: 10
+lab: empty
+topics: [firewall-and-nat]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` has a small network behind it, `192.168.50.0/24`, with the web server
+  `192.168.50.10`. Outside, nobody can reach it, and it can not reach anybody.
+
+  `lab-cp` also has two services of its own: the shop, in the port 8000, and its
+  administration, in the port 9000. Today, both are open to everybody.
+
+  nftables and iptables are installed. Use the one that you prefer.
+
+  ## Requirements
+
+  - A connection to the port 8080 of `lab-cp` goes to the port 80 of `192.168.50.10`
+  - The network `192.168.50.0/24` goes out with the address of `lab-cp`
+  - From other machines, the port 9000 of `lab-cp` is closed. From `lab-cp` itself, it is open
+  - The port 8000 and SSH stay open
+  - All of this is there after a restart
+
+  Use `lab-w1` to test from another machine: `seatrials ssh lab-w1`.
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The port 8080 goes to the server behind
+    points: 3
+    node: lab-w1
+    expected: "from lab-w1, the port 8080: dmz"
+    run: |
+      found="from lab-w1, the port 8080: $(curl -s -m 3 http://10.110.0.11:8080 || echo 'no answer')"
+      echo "$found"
+      [ "$found" = 'from lab-w1, the port 8080: dmz' ]
+  - name: The network behind goes out with the address of lab-cp
+    points: 2
+    node: lab-cp
+    expected: "lab-w1 sees 10.110.0.11"
+    run: |
+      seen=$(ip netns exec dmz curl -s -m 3 http://10.110.0.12:7000)
+      found="lab-w1 sees ${seen:-nobody}"
+      echo "$found"
+      [ "$found" = 'lab-w1 sees 10.110.0.11' ]
+  - name: Only the administration is closed
+    points: 3
+    node: lab-w1
+    expected: "from lab-w1: 8000 shop, 9000 closed, 22 open"
+    run: |
+      a=$(curl -s -m 3 http://10.110.0.11:8000 || echo closed); b=$(curl -s -m 3 http://10.110.0.11:9000 || echo closed)
+      if timeout 3 bash -c '</dev/tcp/10.110.0.11/22' 2>/dev/null; then c=open; else c=closed; fi
+      found="from lab-w1: 8000 $a, 9000 $b, 22 $c"
+      echo "$found"
+      [ "$found" = 'from lab-w1: 8000 shop, 9000 closed, 22 open' ]
+  - name: It stays after a restart
+    points: 2
+    node: lab-cp
+    expected: "the files have the rules, ip_forward: 1, in lab-cp the port 9000: admin"
+    run: |
+      rules='the files do not have the rules'
+      if systemctl is-enabled -q nftables 2>/dev/null && nft -c -f /etc/nftables.conf 2>/dev/null; then cat /etc/nftables.conf /etc/nftables.d/* /etc/nftables/* 2>/dev/null > /tmp/lab-rules; fi
+      if systemctl is-enabled -q netfilter-persistent 2>/dev/null; then cat /etc/iptables/rules.v4 >> /tmp/lab-rules 2>/dev/null; fi
+      if grep -qiE '^[^#]*dnat' /tmp/lab-rules 2>/dev/null && grep -qiE '^[^#]*(masquerade|snat)' /tmp/lab-rules && grep -qE '^[^#]*9000' /tmp/lab-rules; then rules='the files have the rules'; fi
+      rm -f /tmp/lab-rules
+      after=$(systemd-analyze cat-config sysctl.d | sed 's/[[:space:]]//g; s/^-//' | tr / . | awk -F= '$1 == "net.ipv4.ip_forward" || $1 == "net.ipv4.conf.all.forwarding" { v = $2 } END { print v == "" ? 0 : v }')
+      found="$rules, ip_forward: $after, in lab-cp the port 9000: $(curl -s -m 3 http://localhost:9000 || echo closed)"
+      echo "$found"
+      [ "$found" = 'the files have the rules, ip_forward: 1, in lab-cp the port 9000: admin' ]

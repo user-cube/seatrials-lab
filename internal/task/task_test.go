@@ -21,7 +21,7 @@ func TestTasksAreValid(t *testing.T) {
 		t.Fatal("no tasks")
 	}
 	for _, x := range all {
-		if len(x.Exam.Docs) == 0 {
+		if len(x.Exam.Docs) == 0 && !x.Exam.Offline {
 			t.Errorf("%s: exam.yaml does not say what the exam can open", x.Exam.ID)
 		}
 		// The reader always knows where to work, as in the exam.

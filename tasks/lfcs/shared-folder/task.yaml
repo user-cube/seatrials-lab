@@ -1,0 +1,73 @@
+title: Share a folder between users
+domain: Users and Groups
+minutes: 7
+lab: empty
+topics: [access-control-lists]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  On `lab-cp`, the group `design` works in `/srv/design`. The users `ana` and `rui` are in
+  the group. `eva` is from another team, and `guest` is from another company.
+
+  ## Requirements
+
+  - `ana` and `rui` can create files in `/srv/design`, and change the files of each other
+  - `eva` can read everything, but not change it
+  - The rules are also for the new files and the new folders, without any other command
+  - Nobody else enters. `guest` can not read anything
+  - The files belong to the same users as before, and only `script.sh` can run
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The group works together
+    points: 4
+    node: lab-cp
+    expected: "rui changes the files of ana, and ana the new ones of rui"
+    run: |
+      as() { su -s /bin/bash "$1" -c "umask 022; $2" >/dev/null 2>&1; }
+      found='rui changes the files of ana, and ana the new ones of rui'
+      as rui 'test -w /srv/design/colors.txt && test -w /srv/design/logos/ship.txt' || found='rui can not change the files of ana'
+      as rui 'mkdir /srv/design/lab-check && echo a > /srv/design/lab-check/a' || found='rui can not create files'
+      as ana 'echo b >> /srv/design/lab-check/a && echo c > /srv/design/lab-check/c' || found='ana can not change the new files of rui'
+      rm -rf /srv/design/lab-check
+      echo "$found"
+      [ "$found" = 'rui changes the files of ana, and ana the new ones of rui' ]
+  - name: Eva reads, and does not write
+    points: 3
+    node: lab-cp
+    expected: "eva: reads the old files and the new ones, writes no"
+    run: |
+      as() { su -s /bin/bash "$1" -c "umask 022; $2" >/dev/null 2>&1; }
+      as rui 'mkdir /srv/design/lab-eva && echo a > /srv/design/lab-eva/a'
+      if as eva 'cat /srv/design/colors.txt /srv/design/logos/ship.txt && ls /srv/design'; then o='the old files'; else o='not the old files'; fi
+      if as eva 'cat /srv/design/lab-eva/a'; then n='the new ones'; else n='not the new ones'; fi
+      if as eva 'touch /srv/design/x' || as eva 'echo x >> /srv/design/colors.txt' || as eva 'touch /srv/design/lab-eva/x'; then w=yes; else w=no; fi
+      rm -rf /srv/design/lab-eva /srv/design/x
+      found="eva: reads $o and $n, writes $w"
+      echo "$found"
+      [ "$found" = 'eva: reads the old files and the new ones, writes no' ]
+  - name: It is closed to the others, and nothing else changed
+    points: 3
+    node: lab-cp
+    expected: "guest: reads no, owner: ana, programs: script.sh"
+    run: |
+      if su -s /bin/bash guest -c 'ls /srv/design || cat /srv/design/colors.txt || cat /srv/design/logos/ship.txt' >/dev/null 2>&1; then g=yes; else g=no; fi
+      found="guest: reads $g, owner: $(find /srv/design -path '/srv/design/lab-*' -prune -o -printf '%u\n' | sort -u | xargs), programs: $(find /srv/design -path '/srv/design/lab-*' -prune -o -type f -perm /111 -printf '%f\n' | sort | xargs)"
+      echo "$found"
+      [ "$found" = 'guest: reads no, owner: ana, programs: script.sh' ]

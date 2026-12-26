@@ -1,0 +1,68 @@
+title: Run jobs at the right time
+domain: Operations Deployment
+minutes: 7
+lab: empty
+topics: [scheduled-jobs]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The scripts `/usr/local/bin/backup-shop` and `/usr/local/bin/report-shop` exist on
+  `lab-cp`, and nobody runs them. The user `backup` also has an old job, which runs every
+  minute and fills the log.
+
+  ## Requirements
+
+  - `backup-shop` runs from the crontab of the user `backup`, from Monday to Friday at 02:30
+  - The old job `clean-old` of this user does not run any more
+  - `report-shop` runs at the minutes 0, 15, 30 and 45 of every hour, with a systemd timer called `report.timer`, as root
+  - The timer works now and after a restart. When the machine was off at the time of a report, it runs at the next start
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The backup runs on the right days
+    points: 4
+    node: lab-cp
+    expected: "30 2 * * 1-5 /usr/local/bin/backup-shop, and the monthly job is still there"
+    run: |
+      job=$(crontab -l -u backup 2>/dev/null | grep -v '^#' | grep backup-shop | awk '{ sub(/^0/, "", $2); d = tolower($5); if (d == "mon-fri" || d == "1,2,3,4,5" || d == "mon,tue,wed,thu,fri") d = "1-5"; print $1, $2, $3, $4, d, $6 }' | head -1)
+      if crontab -l -u backup 2>/dev/null | grep -q '^0 6 1 .*monthly'; then month='the monthly job is still there'; else month='the monthly job is gone'; fi
+      found="${job:-no backup-shop in the crontab}, and $month"
+      echo "$found"
+      [ "$found" = '30 2 * * 1-5 /usr/local/bin/backup-shop, and the monthly job is still there' ]
+  - name: The old job is gone
+    points: 1
+    node: lab-cp
+    expected: "clean-old: no"
+    run: |
+      found="clean-old: $(if crontab -l -u backup 2>/dev/null | grep -v '^#' | grep -q clean-old; then echo yes; else echo no; fi)"
+      echo "$found"
+      [ "$found" = 'clean-old: no' ]
+  - name: The report has a timer
+    points: 5
+    node: lab-cp
+    expected: "minutes 00 15 30 45, runs report-shop, active, enabled, after an absence too"
+    run: |
+      times=$(systemctl show report.timer -p TimersCalendar --value 2>/dev/null | sed -n 's/.*OnCalendar=\([^;]*[^; ]\) *;.*/\1/p' | head -1)
+      minutes=$(systemd-analyze calendar --iterations=4 "${times:-none}" 2>/dev/null | grep -oE '[0-9]{2}:[0-9]{2}:00' | cut -d: -f2 | sort -u | xargs)
+      unit=$(systemctl show report.timer -p Unit --value 2>/dev/null)
+      runs=$(systemctl show "${unit:-none}" -p ExecStart --value 2>/dev/null | grep -o 'report-shop' | head -1)
+      keep=$(systemctl show report.timer -p Persistent --value 2>/dev/null)
+      found="minutes ${minutes:-none}, runs ${runs:-nothing}, $(systemctl is-active report.timer), $(systemctl is-enabled report.timer 2>/dev/null || echo 'not enabled'), $(if [ "$keep" = yes ]; then echo 'after an absence too'; else echo 'not after an absence'; fi)"
+      echo "$found"
+      [ "$found" = 'minutes 00 15 30 45, runs report-shop, active, enabled, after an absence too' ]

@@ -1,0 +1,82 @@
+title: Prepare the accounts of a team
+domain: Users and Groups
+minutes: 8
+lab: empty
+topics: [local-accounts]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  On `lab-cp`, Ana and Rui join the team of the website, and Tom leaves the company. The
+  users `ana` and `rui` do not exist, and `tom` does.
+
+  ## Requirements
+
+  - The group `web` has the number 3000. `ana` and `rui` are in it, and each one has a group of their own
+  - `ana` has the number 3001, a home folder, and the shell Bash. `rui` has the number 3002, no home folder, and can not log in
+  - The account of `rui` ends on 31 December 2027
+  - The password of `ana` lasts 90 days, and she gets a warning 14 days before
+  - `tom` can not enter in any way, and keeps his files
+  - The group `web` can run `systemctl restart nginx` as root without a password, and nothing else
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The two users and the group are right
+    points: 4
+    node: lab-cp
+    expected: "web 3000: ana rui, ana 3001 /bin/bash home, rui 3002 no login no home"
+    run: |
+      who() { getent passwd "$1" | awk -F: '{ print $3 }'; }
+      members=$(for u in ana rui; do id -nG $u 2>/dev/null | tr ' ' '\n' | grep -qx web && [ "$(id -gn $u)" != web ] && echo $u; done | xargs)
+      [ -d /home/ana ] && [ "$(stat -c %U /home/ana)" = ana ] && h=home || h='no home'
+      case $(getent passwd rui | cut -d: -f7) in */nologin|*/false) l='no login';; *) l='can log in';; esac
+      [ -e "$(getent passwd rui | cut -d: -f6)" ] && r='a home' || r='no home'
+      found="web $(getent group web | cut -d: -f3): $members, ana $(who ana) $(getent passwd ana | cut -d: -f7) $h, rui $(who rui) $l $r"
+      echo "$found"
+      [ "$found" = 'web 3000: ana rui, ana 3001 /bin/bash home, rui 3002 no login no home' ]
+  - name: The dates are right
+    points: 2
+    node: lab-cp
+    expected: "rui ends on 2027-12-31, ana: 90 days, warning 14"
+    run: |
+      s() { getent shadow "$1" | cut -d: -f"$2"; }
+      e=$(s rui 8); found="rui ends on $(if [ -n "$e" ]; then date -u -d "1970-01-01 +$e days" +%F; else echo no day; fi), ana: $(s ana 5) days, warning $(s ana 6)"
+      echo "$found"
+      [ "$found" = 'rui ends on 2027-12-31, ana: 90 days, warning 14' ]
+  - name: Tom does not enter, and his files stay
+    points: 2
+    node: lab-cp
+    expected: "tom: locked, no sudo, his files are there"
+    run: |
+      p=$(getent shadow tom | cut -d: -f2); e=$(getent shadow tom | cut -d: -f8); shell=$(getent passwd tom | cut -d: -f7)
+      l='can enter with a key'; { [ -n "$e" ] && [ "$e" -le $(( $(date +%s) / 86400 )) ]; } && l=locked; case $shell in */nologin|*/false) case $p in '!'*|'*'*) l=locked;; esac;; esac
+      if sudo -l -U tom 2>/dev/null | grep -q 'may run'; then x='with sudo'; else x='no sudo'; fi
+      if [ "$(cat /home/tom/work.txt 2>/dev/null)" = 'my work' ]; then f='his files are there'; else f='his files are gone'; fi
+      found="tom: $l, $x, $f"
+      echo "$found"
+      [ "$found" = 'tom: locked, no sudo, his files are there' ]
+  - name: The group can restart nginx, and nothing else
+    points: 2
+    node: lab-cp
+    expected: "ana: restart nginx yes, stop nginx no, a shell no"
+    run: |
+      can() { if sudo -n -l -U ana 2>/dev/null | grep -q NOPASSWD && su -s /bin/bash ana -c "sudo -n -l $*" >/dev/null 2>&1; then echo yes; else echo no; fi; }
+      found="ana: restart nginx $(can systemctl restart nginx), stop nginx $(can systemctl stop nginx), a shell $(can /bin/bash)"
+      visudo -cq || found='sudo has a mistake in its files'
+      echo "$found"
+      [ "$found" = 'ana: restart nginx yes, stop nginx no, a shell no' ]

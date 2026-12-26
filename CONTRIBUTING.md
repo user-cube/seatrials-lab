@@ -66,7 +66,7 @@ experimental: true # until somebody reviews its tasks
 domains: # from the public curriculum, with the weights
   Application Design and Build: 20
   # ...
-docs: # what the browser of the real exam can open
+docs: # what the browser of the real exam can open. An exam without a browser has "offline: true" instead
   - name: Kubernetes
     url: https://kubernetes.io/docs/
   # ...

@@ -243,6 +243,13 @@ func TestSolutionInsideTheView(t *testing.T) {
 	expect("new attempt", send(tick(time.Now())), false)
 }
 
+func TestDocsOfAnExamWithoutBrowser(t *testing.T) {
+	got := ansi.Strip(Docs(&task.Exam{Name: "LFCS", Offline: true}, 80))
+	if !strings.Contains(got, "manual pages") || strings.Contains(got, "kubernetes.io") {
+		t.Errorf("got %q, want only the manual pages", got)
+	}
+}
+
 func TestDocsInsideTheView(t *testing.T) {
 	store := state.Store{Dir: t.TempDir()}
 	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}},

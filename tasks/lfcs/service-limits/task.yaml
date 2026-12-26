@@ -1,0 +1,73 @@
+title: Find what limits a service
+domain: Essential Commands
+minutes: 8
+lab: empty
+topics: [system-performance]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  Three services run on `lab-cp`, and all of them have a problem:
+
+  - `importer` stops a few seconds after each start
+  - `gateway` answers, but it refuses many connections
+  - `report` uses all of a CPU, and the other programs are slow
+
+  ## Requirements
+
+  - `importer` stays running. It needs 200 MiB of memory: give it a limit of 300 MiB, and not an infinite one
+  - `gateway` can open `4096` files at the same time
+  - `report` uses up to 20% of a CPU, and it does not stop
+  - All of this is there after a restart. Do not change the programs in `/usr/local/bin`
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The importer has the memory that it needs
+    points: 4
+    node: lab-cp
+    expected: "importer: active, limit 300 MiB, with all its data"
+    run: |
+      m=$(systemctl show importer -p MemoryMax --value); case $m in infinity) m='no limit';; *) m="limit $((m / 1048576)) MiB";; esac
+      use=$(systemctl show importer -p MemoryCurrent --value 2>/dev/null); case $use in ''|*[!0-9]*) use=0;; esac
+      if [ "$use" -gt 200000000 ]; then d='with all its data'; else d='without its data'; fi
+      found="importer: $(systemctl is-active importer), $m, $d"
+      echo "$found"
+      [ "$found" = 'importer: active, limit 300 MiB, with all its data' ]
+  - name: The gateway opens enough files
+    points: 3
+    node: lab-cp
+    expected: "gateway: active, 4096 files"
+    run: |
+      pid=$(systemctl show gateway -p MainPID --value)
+      found="gateway: $(systemctl is-active gateway), $(awk '/Max open files/ { print $4 }' "/proc/$pid/limits" 2>/dev/null || echo 0) files"
+      echo "$found"
+      [ "$found" = 'gateway: active, 4096 files' ]
+  - name: The report leaves the CPU to the others
+    points: 3
+    node: lab-cp
+    expected: "report: active, up to 20% of a CPU, the limits are in the files"
+    run: |
+      u() { systemctl show report -p CPUUsageNSec --value; }
+      a=$(u); sleep 4; b=$(u); p=$(( (b - a) / 40000000 ))
+      if [ "$p" -le 22 ]; then c='up to 20% of a CPU'; else c="$p% of a CPU"; fi
+      f='the limits are in the files'
+      for x in importer:MemoryMax gateway:LimitNOFILE report:CPUQuota; do s=${x%%:*}; systemctl cat $s | grep -qE "^${x#*:}=" || f="no limit in the files of $s"; systemctl show $s -p DropInPaths --value | grep -q '/run/' && f="the limit of $s is only for now"; done
+      sha256sum -c --quiet /var/lib/lab-programs >/dev/null 2>&1 || f='a program is not the same'
+      found="report: $(systemctl is-active report), $c, $f"
+      echo "$found"
+      [ "$found" = 'report: active, up to 20% of a CPU, the limits are in the files' ]

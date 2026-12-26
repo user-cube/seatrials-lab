@@ -1,0 +1,84 @@
+title: Configure an address, a route and a name
+domain: Networking
+minutes: 9
+lab: empty
+topics: [network-configuration, static-routing]
+
+statement: |
+  ## Nodes
+
+  Work on both nodes. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ```bash
+  seatrials ssh lab-w1
+  ```
+
+  ## Task
+
+  `lab-cp` has a second network card, `lan0`, with no configuration. Behind `lab-w1`
+  there is another network, `10.30.0.0/24`, with the server `10.30.0.5`. `lab-cp` does not know the way.
+
+  ## Requirements
+
+  - `lan0` on `lab-cp` has the addresses `10.20.0.10/24` and `fd00:20::10/64`
+  - `lab-cp` reaches the network `10.30.0.0/24` through `lab-w1`, which has the address `10.110.0.12`. `lab-w1` lets this traffic pass
+  - On `lab-cp`, the name `files.shop.internal` goes to `10.30.0.5`
+  - All of this is there after a restart, and the other network cards stay as they are
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-w1]
+    script: fix-1.sh
+  - nodes: [lab-cp]
+    script: fix-2.sh
+
+checks:
+  - name: The card has its addresses
+    points: 4
+    node: lab-cp
+    expected: "lan0: 10.20.0.10/24 fd00:20::10/64, in the files: yes"
+    run: |
+      netplan get > /tmp/lab-netplan 2>/dev/null; networkctl cat 2>/dev/null >> /tmp/lab-netplan; cat /etc/systemd/network/*.network >> /tmp/lab-netplan 2>/dev/null
+      now=$(ip -o address show dev lan0 scope global 2>/dev/null | awk '{ print $4 }' | sort | xargs)
+      if grep -q '10\.20\.0\.10/24' /tmp/lab-netplan && grep -qi 'fd00:20::10/64' /tmp/lab-netplan; then file=yes; else file=no; fi
+      found="lan0: ${now:-no address}, in the files: $file"
+      echo "$found"
+      [ "$found" = 'lan0: 10.20.0.10/24 fd00:20::10/64, in the files: yes' ]
+  - name: It reaches the other network
+    points: 4
+    node: lab-cp
+    expected: "10.30.0.0/24 through 10.110.0.12, in the files: yes, the server answers"
+    run: |
+      netplan get > /tmp/lab-netplan 2>/dev/null; networkctl cat 2>/dev/null >> /tmp/lab-netplan; cat /etc/systemd/network/*.network >> /tmp/lab-netplan 2>/dev/null
+      via=$(ip route show 10.30.0.0/24 | sed -n 's/.*via \([0-9.]*\).*/\1/p' | head -1)
+      if grep -q '10\.30\.0\.0/24' /tmp/lab-netplan; then file=yes; else file=no; fi
+      if ping -c 1 -W 2 10.30.0.5 >/dev/null 2>&1; then answer='the server answers'; else answer='the server does not answer'; fi
+      found="10.30.0.0/24 through ${via:-nothing}, in the files: $file, $answer"
+      echo "$found"
+      [ "$found" = '10.30.0.0/24 through 10.110.0.12, in the files: yes, the server answers' ]
+  - name: lab-w1 lets the traffic pass
+    points: 1
+    node: lab-w1
+    expected: "now: 1, after a restart: 1"
+    run: |
+      after=$(systemd-analyze cat-config sysctl.d | sed 's/[[:space:]]//g; s/^-//' | tr / . | awk -F= '$1 == "net.ipv4.ip_forward" || $1 == "net.ipv4.conf.all.forwarding" { v = $2 } END { print v == "" ? 0 : v }')
+      found="now: $(sysctl -n net.ipv4.ip_forward), after a restart: $after"
+      echo "$found"
+      [ "$found" = 'now: 1, after a restart: 1' ]
+  - name: The name works
+    points: 1
+    node: lab-cp
+    expected: "files.shop.internal: 10.30.0.5"
+    run: |
+      found="files.shop.internal: $(getent ahostsv4 files.shop.internal | awk '{ print $1; exit }')"
+      echo "$found"
+      [ "$found" = 'files.shop.internal: 10.30.0.5' ]

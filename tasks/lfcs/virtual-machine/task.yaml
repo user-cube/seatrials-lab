@@ -1,0 +1,81 @@
+title: Change a virtual machine
+domain: Operations Deployment
+minutes: 9
+lab: empty
+topics: [virtual-machines]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` runs virtual machines with libvirt. The machine `billing` is too small, and it
+  does not come back when the host restarts. Nobody uses the machine `old-billing` any more.
+
+  They have no operating system, so there is nothing to see inside them. Use `virsh` as root.
+
+  ## Requirements
+
+  - `billing` has 2 CPUs and 256 MiB of memory, and it runs
+  - It has a second disk, `vdb`: a new volume `billing-data` of 1 GiB in the pool `default`, also after a restart of the machine
+  - It starts with the host
+  - `old-billing` and its disk no longer exist
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The machine is bigger
+    points: 4
+    node: lab-cp
+    expected: "billing: running, 2 CPUs, 256 MiB, and the same after a restart"
+    run: |
+      now="$(virsh domstate billing 2>/dev/null | head -1), $(virsh vcpucount billing --current --live 2>/dev/null || echo 0) CPUs, $(( $(virsh dominfo billing 2>/dev/null | awk '/Used memory/ { print $3 }' || echo 0) / 1024 )) MiB"
+      x=$(virsh dumpxml billing --inactive 2>/dev/null)
+      later="$(virsh vcpucount billing --current --config 2>/dev/null || echo 0) $(( $(sed -n 's/.*<currentMemory unit=.KiB.>\([0-9]*\)<.*/\1/p' <<< "$x" | grep . || echo 0) / 1024 ))"
+      found="billing: $now, and $(if [ "$later" = '2 256' ]; then echo the same after a restart; else echo "other values after a restart: $later MiB"; fi)"
+      echo "$found"
+      [ "$found" = 'billing: running, 2 CPUs, 256 MiB, and the same after a restart' ]
+  - name: It has the second disk
+    points: 3
+    node: lab-cp
+    expected: "vdb: billing-data in the pool default, 1 GiB, now and after a restart"
+    run: |
+      path=$(virsh vol-list default 2>/dev/null | awk '$1 ~ /^billing-data/ { print $2 }' | head -1)
+      size=$(virsh vol-dumpxml "$path" 2>/dev/null | sed -n "s/.*<capacity unit='bytes'>\([0-9]*\)<.*/\1/p")
+      live=$(virsh domblklist billing 2>/dev/null | awk '$1 == "vdb" { print $2 }'); later=$(virsh domblklist billing --inactive 2>/dev/null | awk '$1 == "vdb" { print $2 }')
+      if [ -z "$path" ]; then found='no volume billing-data in the pool default'
+      elif [ "$live" != "$path" ] && [ "$live" != billing-data ]; then found='billing does not have the volume as vdb now'
+      elif [ "$later" != "$path" ] && [ "$later" != "$live" ]; then found='billing loses the disk after a restart'
+      else found="vdb: billing-data in the pool default, $(( ${size:-0} / 1073741824 )) GiB, now and after a restart"; fi
+      echo "$found"
+      [ "$found" = 'vdb: billing-data in the pool default, 1 GiB, now and after a restart' ]
+  - name: It starts with the host
+    points: 1
+    node: lab-cp
+    expected: "autostart: enable"
+    run: |
+      found="autostart: $(virsh dominfo billing 2>/dev/null | awk '/Autostart/ { print $2 }')"
+      echo "$found"
+      [ "$found" = 'autostart: enable' ]
+  - name: The old machine is gone
+    points: 2
+    node: lab-cp
+    expected: "old-billing: no machine, no disk"
+    run: |
+      if virsh dominfo old-billing >/dev/null 2>&1; then vm='a machine'; else vm='no machine'; fi
+      if [ -e /var/lib/libvirt/images/old-billing.qcow2 ]; then disk='a disk'; else disk='no disk'; fi
+      found="old-billing: $vm, $disk"
+      echo "$found"
+      [ "$found" = 'old-billing: no machine, no disk' ]

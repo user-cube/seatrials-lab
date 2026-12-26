@@ -1,0 +1,80 @@
+title: Join the work of a team with Git
+domain: Essential Commands
+minutes: 8
+lab: empty
+topics: [git-basics]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The folder `/opt/site` on `lab-cp` is a Git repository. It is from the server repository
+  `/srv/git/site.git`, called `origin`. The branch `autumn` has new prices, and it is ready.
+
+  A commit of the branch `main`, `Change the title`, was a mistake.
+
+  The folder belongs to root. Work as root.
+
+  ## Requirements
+
+  - `main` has the work of `autumn`, joined with a merge. The history of the two branches stays
+  - `prices.txt` has the prices of `autumn` and the currency of `main`, `EUR`, in every line
+  - A new commit undoes `Change the title`. The old commit stays in the history
+  - The last commit has the tag `v2.0`
+  - The server repository has the new `main` and the tag
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The branch is in main, with its history
+    points: 3
+    node: lab-cp
+    expected: "main has the 2 branches, joined by a merge"
+    run: |
+      cd /srv/git/site.git; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+      n=0; while read -r c; do git merge-base --is-ancestor "$c" main 2>/dev/null && n=$((n + 1)); done < /var/lib/lab-commits
+      if [ "$(git rev-list --merges --count main)" -gt 0 ]; then m='joined by a merge'; else m='with no merge'; fi
+      found="main has the $n branches, $m"
+      echo "$found"
+      [ "$found" = 'main has the 2 branches, joined by a merge' ]
+  - name: The prices are right
+    points: 3
+    node: lab-cp
+    expected: "tea 4 EUR, coffee 3 EUR, cake 5 EUR"
+    run: |
+      cd /srv/git/site.git; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+      found=$(git show main:prices.txt | grep . | paste -sd, | sed 's/,/, /g')
+      echo "$found"
+      [ "$found" = 'tea 4 EUR, coffee 3 EUR, cake 5 EUR' ]
+  - name: The title is the old one, and nothing disappeared
+    points: 2
+    node: lab-cp
+    expected: "title: The tea shop, the mistake is still in the history, files: hours.txt menu.txt prices.txt title.txt"
+    run: |
+      cd /srv/git/site.git; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+      if git log --format=%s main | grep -qx 'Change the title'; then h='the mistake is still in the history'; else h='the mistake is not in the history'; fi
+      found="title: $(git show main:title.txt), $h, files: $(git ls-tree --name-only main | xargs)"
+      echo "$found"
+      [ "$found" = 'title: The tea shop, the mistake is still in the history, files: hours.txt menu.txt prices.txt title.txt' ]
+  - name: The server has the tag
+    points: 2
+    node: lab-cp
+    expected: "v2.0 is the last commit of main"
+    run: |
+      cd /srv/git/site.git; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+      t=$(git rev-parse -q --verify 'v2.0^{commit}'); if [ -z "$t" ]; then found='no tag v2.0'; elif [ "$t" = "$(git rev-parse main)" ]; then found='v2.0 is the last commit of main'; else found='v2.0 is another commit'; fi
+      echo "$found"
+      [ "$found" = 'v2.0 is the last commit of main' ]

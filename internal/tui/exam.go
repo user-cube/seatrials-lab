@@ -555,6 +555,10 @@ func ExamIntro(x *task.Exam, e, last *state.Exam) string {
 			fmt.Fprintf(&b, "  %s %-16s %s\n", faint.Render("·"), d.Name, cyan.Render(d.URL))
 		}
 	}
+	if x.Offline {
+		fmt.Fprintf(&b, "\n  %s\n", bold.Render("What you can open, as in the real exam"))
+		fmt.Fprintf(&b, "  %s Only the manual pages, with man, and the documents in /usr/share\n", faint.Render("·"))
+	}
 	if last != nil && last.ID == e.ID && !last.Running() {
 		fmt.Fprintf(&b, "\n  %s\n", faint.Render(fmt.Sprintf("Your last one: %d%%, with %d tasks", last.Score(), len(last.Tasks))))
 	}

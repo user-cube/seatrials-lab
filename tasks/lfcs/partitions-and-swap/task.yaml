@@ -1,0 +1,83 @@
+title: Prepare a disk, and add swap
+domain: Storage
+minutes: 8
+lab: empty
+topics: [filesystems, swap-space]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` has a new disk, `/dev/loop22`, with 1 GiB. The machine also has little memory, and no swap.
+
+  ## Requirements
+
+  - The disk has a GPT table with two partitions: the first one with 600 MiB, and the second one with the rest
+  - The first partition has the filesystem ext4 with the label `shared`, and is mounted in `/srv/shared`. Nobody can run a program from it, and its reads do not write the time of access
+  - The second partition is swap, and it is in use
+  - The file `/swapfile`, with 256 MiB, is also swap, and the machine uses it only when the partition is full
+  - All of this is there after a restart, and `/etc/fstab` finds the partitions by their UUID
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The disk has the two partitions
+    points: 2
+    node: lab-cp
+    expected: "gpt, 600 MiB and the rest"
+    run: |
+      s=$(lsblk -b -n -l -o NAME,SIZE,TYPE /dev/loop22 2>/dev/null | awk '$3 == "part" { print int($2 / 1048576 + 0.5) }' | xargs); a=${s%% *}; b=${s##* }
+      t=$(blkid -p -s PTTYPE -o value /dev/loop22 2>/dev/null)
+      if [ "$(wc -w <<< "$s")" = 2 ] && [ "$a" -ge 595 ] && [ "$a" -le 605 ] && [ "$b" -ge 415 ]; then p='600 MiB and the rest'; else p="partitions in MiB: ${s:-none}"; fi
+      found="${t:-no table}, $p"
+      echo "$found"
+      [ "$found" = 'gpt, 600 MiB and the rest' ]
+  - name: The first one is ready for the files
+    points: 3
+    node: lab-cp
+    expected: "shared: ext4 in /srv/shared, noexec, noatime"
+    run: |
+      src=$(findmnt -n -o SOURCE /srv/shared 2>/dev/null); o=,$(findmnt -n -o OPTIONS /srv/shared 2>/dev/null),
+      x='programs run'; [[ $o == *,noexec,* ]] && x=noexec
+      at='reads write the time'; [[ $o == *,noatime,* ]] && at=noatime
+      if [ "$src" = /dev/loop22p1 ]; then found="$(blkid -s LABEL -o value "$src"): $(findmnt -n -o FSTYPE /srv/shared) in /srv/shared, $x, $at"; else found='the first partition is not in /srv/shared'; fi
+      echo "$found"
+      [ "$found" = 'shared: ext4 in /srv/shared, noexec, noatime' ]
+  - name: The swap has the right order
+    points: 3
+    node: lab-cp
+    expected: "first the partition, then /swapfile with 256 MiB, closed to the others"
+    run: |
+      part=$(swapon --show=NAME,PRIO --noheadings | awk '$1 == "/dev/loop22p2" { print $2 }'); file=$(swapon --show=NAME,PRIO --noheadings | awk '$1 == "/swapfile" { print $2 }')
+      size=$(( $(stat -c %s /swapfile 2>/dev/null || echo 0) / 1048576 )); mode=$(stat -c %a /swapfile 2>/dev/null)
+      if [ -z "$part" ]; then found='the partition is not in use'; elif [ -z "$file" ]; then found='/swapfile is not in use'
+      elif [ "$part" -le "$file" ]; then found="the wrong order: partition $part, file $file"
+      else found="first the partition, then /swapfile with $size MiB, $(if [ "$mode" = 600 ]; then echo closed to the others; else echo open to the others; fi)"; fi
+      echo "$found"
+      [ "$found" = 'first the partition, then /swapfile with 256 MiB, closed to the others' ]
+  - name: It stays after a restart
+    points: 2
+    node: lab-cp
+    expected: "fstab: /srv/shared by UUID, swap by UUID, /swapfile"
+    run: |
+      a=$(blkid -s UUID -o value /dev/loop22p1 2>/dev/null); b=$(blkid -s UUID -o value /dev/loop22p2 2>/dev/null)
+      line() { grep -vE '^ *#' /etc/fstab | tr -d '"' | grep -E "$1" | grep -qE "$2"; }
+      found='fstab:'
+      [ -n "$a" ] && line "^UUID=$a" 'noexec' && line "^UUID=$a.*/srv/shared" 'noatime' && found="$found /srv/shared by UUID,"
+      [ -n "$b" ] && line "^UUID=$b" swap && found="$found swap by UUID,"
+      line '^/swapfile' swap && found="$found /swapfile"
+      echo "$found"
+      [ "$found" = 'fstab: /srv/shared by UUID, swap by UUID, /swapfile' ]

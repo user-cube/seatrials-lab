@@ -1,0 +1,80 @@
+title: Let a web server work with SELinux
+domain: Operations Deployment
+minutes: 10
+lab: empty
+topics: [selinux]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  `lab-cp` has SELinux, in the mode `enforcing`. The website of the shop moved to the folder
+  `/srv/shop` and to port 8099, and now nginx does not start. Its configuration has no
+  mistakes: SELinux refuses what it asks for.
+
+  The page `/stock/` of the website comes from another service, on port 9000 of the same machine.
+
+  ## Requirements
+
+  - `http://localhost:8099/` shows the page of the shop, and `http://localhost:8099/stock/` shows the stock
+  - SELinux stays in the mode `enforcing`, also for nginx, now and after a restart
+  - nginx can only read the files of `/srv/shop`, and not write in them
+  - The repair stays after a restart, and after somebody restores the labels of the disk
+  - Do not change the configuration of nginx, and do not move the files
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+  - nodes: [lab-w1]
+    script: wait.sh
+  - nodes: [lab-cp]
+    script: ready.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The website works
+    points: 4
+    node: lab-cp
+    expected: "8099: welcome to the shop, stock: 12 boxes of tea, from /srv/shop"
+    run: |
+      page=$(curl -sf -m 3 http://localhost:8099/)
+      stock=$(curl -sf -m 3 http://localhost:8099/stock/)
+      root=$(nginx -T 2>/dev/null | awk '$1 == "root" && $2 ~ "/srv/shop" { print $2 }' | tr -d ';')
+      found="8099: ${page:-no page}, stock: ${stock:-no answer}, from ${root:-another folder}"
+      echo "$found"
+      [ "$found" = '8099: welcome to the shop, stock: 12 boxes of tea, from /srv/shop' ]
+  - name: SELinux still controls nginx
+    points: 3
+    node: lab-cp
+    expected: "nginx runs as httpd_t, enforcing now and after a restart"
+    run: |
+      pid=$(systemctl show nginx -p MainPID --value); type=$(ps -o label= -p "$pid" 2>/dev/null | cut -d: -f3)
+      now=$(getenforce | tr '[:upper:]' '[:lower:]')
+      later=$(sed -n 's/^SELINUX=//p' /etc/selinux/config)
+      if seinfo --permissive -x 2>/dev/null | grep -qw httpd_t; then now='permissive for nginx'; fi
+      if [ "$now" = "$later" ]; then mode="$now now and after a restart"; else mode="$now now and $later after a restart"; fi
+      if [ -n "$type" ]; then found="nginx runs as $type, $mode"; else found="the service nginx does not run, $mode"; fi
+      echo "$found"
+      [ "$found" = 'nginx runs as httpd_t, enforcing now and after a restart' ]
+  - name: The repair stays
+    points: 3
+    node: lab-cp
+    expected: "the files are httpd_sys_content_t, now and in the policy, and the booleans stay"
+    run: |
+      now=$(find /srv/shop -printf '%Z\n' | cut -d: -f3 | sort -u | xargs)
+      later=$(matchpathcon -n /srv/shop /srv/shop/index.html | cut -d: -f3 | sort -u | xargs)
+      if [ "$now" = "$later" ]; then files="$now, now and in the policy"; else files="$now now, and $later in the policy"; fi
+      if semanage boolean -l 2>/dev/null | tr -d ' ' | grep -qE '\((on,off|off,on)\)'; then bools='a boolean is lost after a restart'; else bools='the booleans stay'; fi
+      found="the files are $files, and $bools"
+      echo "$found"
+      [ "$found" = 'the files are httpd_sys_content_t, now and in the policy, and the booleans stay' ]

@@ -1,0 +1,65 @@
+title: Change the parameters of the kernel
+domain: Operations Deployment
+minutes: 5
+lab: empty
+topics: [kernel-parameters]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The machine `lab-cp` will send traffic between two networks, and it must use less swap.
+  Somebody already tried to change the swap, and after each start the old value comes
+  back.
+
+  ## Requirements
+
+  - `net.ipv4.ip_forward` is `1`, now and after a restart
+  - `vm.swappiness` is `10`, now and after a restart
+  - `fs.inotify.max_user_watches` is `300000` now, and after a restart it has the value that it had before
+  - Do not restart the machine
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The machine sends traffic between networks
+    points: 3
+    node: lab-cp
+    expected: "now: 1, after a restart: 1"
+    run: |
+      after=$(systemd-analyze cat-config sysctl.d | sed 's/[[:space:]]//g; s/^-//' | tr / . | awk -F= '$1 == "net.ipv4.ip_forward" || $1 == "net.ipv4.conf.all.forwarding" { v = $2 } END { print v == "" ? "not in the files" : v }')
+      found="now: $(sysctl -n net.ipv4.ip_forward), after a restart: $after"
+      echo "$found"
+      [ "$found" = 'now: 1, after a restart: 1' ]
+  - name: It uses less swap
+    points: 4
+    node: lab-cp
+    expected: "now: 10, after a restart: 10"
+    run: |
+      after=$(systemd-analyze cat-config sysctl.d | sed 's/[[:space:]]//g; s/^-//' | tr / . | awk -F= '$1 == "vm.swappiness" { v = $2 } END { print v == "" ? "not in the files" : v }')
+      found="now: $(sysctl -n vm.swappiness), after a restart: $after"
+      echo "$found"
+      [ "$found" = 'now: 10, after a restart: 10' ]
+  - name: The number of watches is only for now
+    points: 3
+    node: lab-cp
+    expected: "now: 300000, in the files: no"
+    run: |
+      if systemd-analyze cat-config sysctl.d | sed 's/[[:space:]]//g; s/^-//' | tr / . | grep -q '^fs.inotify.max_user_watches=300000$'; then file=yes; else file=no; fi
+      now=$(sysctl -n fs.inotify.max_user_watches); [ "$now" = 300000 ] || now=$(cat /var/lib/lab-watches 2>/dev/null || echo "$now")
+      found="now: $now, in the files: $file"
+      echo "$found"
+      [ "$found" = 'now: 300000, in the files: no' ]

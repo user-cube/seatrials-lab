@@ -1,0 +1,59 @@
+title: Recover a filesystem
+domain: Operations Deployment
+minutes: 7
+lab: empty
+topics: [system-recovery]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  After a power failure, `/srv/data` is empty. Its filesystem is ext4, on the disk
+  `/dev/loop20`, and `mount` refuses it. The files of the customers are there.
+
+  ## Requirements
+
+  - The files are again in `/srv/data`, all of them
+  - The filesystem is the same one. Do not make a new one
+  - `/srv/data` mounts by itself at each start. If the disk is missing, the machine starts without it
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The files are back
+    points: 5
+    node: lab-cp
+    expected: "40 files, in the same filesystem"
+    run: |
+      if mountpoint -q /srv/data; then
+        good=$(cd /srv/data && sha256sum -c /var/lib/lab-files 2>/dev/null | grep -c ': OK$')
+        if [ "$(findmnt -n -o UUID /srv/data)" = "$(cat /var/lib/lab-uuid)" ]; then same='in the same filesystem'; else same='in another filesystem'; fi
+        found="$good files, $same"
+      else found='nothing is mounted in /srv/data'; fi
+      echo "$found"
+      [ "$found" = '40 files, in the same filesystem' ]
+  - name: It mounts at each start
+    points: 5
+    node: lab-cp
+    expected: "one line for /srv/data, with this disk, and the machine starts without it"
+    run: |
+      lines=$(awk '!/^#/ && $2 == "/srv/data"' /etc/fstab | wc -l)
+      source=$(findmnt --fstab -n -e -o SOURCE /srv/data | head -1)
+      if [ -n "$source" ] && [ "$(blkid -s UUID -o value "$source" 2>/dev/null)" = "$(cat /var/lib/lab-uuid)" ]; then disk='with this disk'; else disk='with another disk'; fi
+      if findmnt --fstab -n -o OPTIONS /srv/data | grep -q nofail; then start='the machine starts without it'; else start='the machine does not start without it'; fi
+      found="$(if [ "$lines" = 1 ]; then echo one line; else echo "$lines lines"; fi) for /srv/data, $disk, and $start"
+      echo "$found"
+      [ "$found" = 'one line for /srv/data, with this disk, and the machine starts without it' ]

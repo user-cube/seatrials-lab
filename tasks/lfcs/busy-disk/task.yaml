@@ -1,0 +1,67 @@
+title: Find who uses the disk
+domain: Storage
+minutes: 7
+lab: empty
+topics: [storage-performance]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The disk of `lab-cp` is slow since this morning. Three services write on it: `cache`,
+  `index` and `sync`. One of them writes much more than the others.
+
+  ## Requirements
+
+  - The file `/opt/busiest.txt` has the name of the service that writes the most
+  - This service writes up to 2 MB in each second, now and after a restart. It does not stop
+  - The other two services stay as they are
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The file has the right service
+    points: 4
+    node: lab-cp
+    expected: "the file has the name of the right service"
+    run: |
+      name=$(tr -d '[:space:]' < /opt/busiest.txt 2>/dev/null); name=${name%.service}
+      if [ -z "$name" ]; then found='no name in the file'; elif [ "$name" = "$(cat /var/lib/lab-busy)" ]; then found='the file has the name of the right service'; else found="the file has another name: $name"; fi
+      echo "$found"
+      [ "$found" = 'the file has the name of the right service' ]
+  - name: It writes less, and it runs
+    points: 4
+    node: lab-cp
+    expected: "it runs, and writes up to 2 MB in each second"
+    run: |
+      b=$(cat /var/lib/lab-busy); f=/proc/$(systemctl show $b -p MainPID --value)/io
+      sum() { awk '/^write_bytes/ { print $2 }' $f 2>/dev/null; }
+      x=$(sum); sleep 5; y=$(sum); mb=$(( (${y:-0} - ${x:-0}) / 5 / 100000 ))
+      if [ "$(systemctl is-active $b)" != active ]; then found='it does not run'; elif [ "$mb" -le 23 ] && [ "$mb" -gt 0 ]; then found='it runs, and writes up to 2 MB in each second'; else found="it runs, and writes $((mb / 10)) MB in each second"; fi
+      echo "$found"
+      [ "$found" = 'it runs, and writes up to 2 MB in each second' ]
+  - name: The limit stays, and only for this service
+    points: 2
+    node: lab-cp
+    expected: "the limit is in its files, others: no limit and active"
+    run: |
+      b=$(cat /var/lib/lab-busy)
+      if systemctl cat $b 2>/dev/null | grep -qE '^IOWriteBandwidthMax=.' && ! systemctl show $b -p DropInPaths --value | grep -q '/run/'; then l='the limit is in its files'; else l='no limit in its files'; fi
+      o='no limit and active'
+      for n in cache index sync; do [ $n = $b ] && continue; { systemctl is-active -q $n && ! systemctl cat $n | grep -qE '^(IO|CPU|Memory)[A-Za-z]*='; } || o="$n changed"; done
+      found="$l, others: $o"
+      echo "$found"
+      [ "$found" = 'the limit is in its files, others: no limit and active' ]

@@ -1,0 +1,80 @@
+title: Divide the requests between servers
+domain: Networking
+minutes: 8
+lab: empty
+topics: [load-balancing]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. You can use `sudo` without a password.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The shop runs on `lab-w1`, in three ports: 8081, 8082 and 8083. Each answer has the
+  number of its server and the address of the client. nginx is installed on `lab-cp`, and shows its own page.
+
+  ## Requirements
+
+  - The port 80 of `lab-cp` divides the requests between 8081 and 8082 of `lab-w1`
+  - 8083 gets requests only when the other two do not work
+  - The servers get the real address of the client in the header `X-Real-IP`
+  - A request to `/status` answers `ok` from `lab-cp`, without the servers
+  - It works after a restart
+
+setup:
+  - nodes: [lab-w1]
+    script: setup-lab-w1.sh
+  - nodes: [lab-cp]
+    script: setup-lab-cp.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The two servers share the requests
+    points: 4
+    node: lab-cp
+    expected: "20 requests: 8081 and 8082 about half each, 8083 none"
+    run: |
+      exec 9> /run/lab-shop; flock 9
+      for _ in $(seq 7); do curl -s -m 2 http://localhost/ | grep -q ^8083 || break; sleep 2; done # after a failure, nginx waits 10 seconds
+      for _ in $(seq 20); do curl -s -m 2 http://localhost/; done | awk '{ print $1 }' > /tmp/lab-hits
+      a=$(grep -c 8081 /tmp/lab-hits); b=$(grep -c 8082 /tmp/lab-hits); c=$(grep -c 8083 /tmp/lab-hits)
+      if [ "$a" -ge 7 ] && [ "$b" -ge 7 ] && [ "$c" = 0 ]; then found='20 requests: 8081 and 8082 about half each, 8083 none'; else found="20 requests: 8081 $a, 8082 $b, 8083 $c"; fi
+      echo "$found"
+      [ "$found" = '20 requests: 8081 and 8082 about half each, 8083 none' ]
+  - name: The third one is only for emergencies
+    points: 2
+    node: lab-cp
+    expected: "without the other two: 8083"
+    run: |
+      exec 9> /run/lab-shop; flock 9
+      nft add table inet lab-check; nft add chain inet lab-check out '{ type filter hook output priority 0; }'; nft add rule inet lab-check out ip daddr 10.110.0.12 tcp dport '{ 8081, 8082 }' reject with tcp reset
+      got=$(for _ in 1 2 3; do curl -s -m 3 http://localhost/ | awk '{ print $1 }'; done | sort -u | xargs)
+      nft delete table inet lab-check
+      found="without the other two: ${got:-no answer}"
+      echo "$found"
+      [ "$found" = 'without the other two: 8083' ]
+  - name: The servers know the client
+    points: 2
+    node: lab-w1
+    expected: "the client is 10.110.0.12"
+    run: |
+      who=$(curl -s -m 3 http://10.110.0.11/ | awk '{ print $2 }'); found="the client is ${who:-unknown}"
+      echo "$found"
+      [ "$found" = 'the client is 10.110.0.12' ]
+  - name: lab-cp answers the status
+    points: 2
+    node: lab-cp
+    expected: "/status: ok, at the start: enabled"
+    run: |
+      unit=$(systemctl status "$(ss -ltnpH 'sport = :80' | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)" 2>/dev/null | head -1 | awk '{ print $2 }')
+      found="/status: $(curl -s -m 3 http://localhost/status | head -c 20 | xargs), at the start: $(systemctl is-enabled "${unit:-none}" 2>/dev/null || echo disabled)"
+      echo "$found"
+      [ "$found" = '/status: ok, at the start: enabled' ]
