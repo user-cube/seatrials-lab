@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Records a video of the tool on real machines, with captions in English and Portuguese.
 
-    videos/record.py tour ~/work/seatrials/src/videos
+    videos/record.py cka/node-not-ready ~/work/seatrials/src/videos
 
 Needs vhs, ffmpeg and seatrials. The machines are in a folder of their own, so
 your lab and your results do not change. See videos/README.md.
 """
+import hashlib
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +19,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# What goes to the bucket, with the same folders.
+UPLOAD = HERE / "upload" / "seatrials"
 LANGS = ("en", "pt")
 # The path must be short: the sockets of Lima have a limit of 104 characters.
 HOME = os.environ.get("SEATRIALS_VIDEOS_HOME", str(Path.home() / ".seatrials-videos"))
@@ -85,7 +90,12 @@ def main():
         sys.exit(__doc__)
     name, out = sys.argv[1], Path(sys.argv[2]).expanduser().resolve()
     task, commands, captions = parse((HERE / f"{name}.tape").read_text())
-    out.mkdir(parents=True, exist_ok=True)
+    # "cka/node-not-ready" goes to the folder "cka" of the output too.
+    full, versions = name, out / "versions.json"
+    out, name = (out / name).parent, Path(name).name
+    upload = (UPLOAD / full).parent
+    for folder in (out, upload):
+        folder.mkdir(parents=True, exist_ok=True)
 
     print("Preparing the machines (about 3 minutes, or 6 the first time)")
     seatrials("leave", "--yes", check=False)
@@ -109,18 +119,26 @@ def main():
         length = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", raw]))
         print(f"The clock says {shown:.1f} seconds, and the video has {length:.1f}")
         starts = [s * length / shown for s in starts]
-        ffmpeg = ["ffmpeg", "-v", "error", "-y"]
+        ffmpeg, final = ["ffmpeg", "-v", "error", "-y"], Path(folder) / "final.mp4"
         subprocess.run([*ffmpeg, "-i", raw, "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p",
-                        "-movflags", "+faststart", "-map_metadata", "-1", out / f"{name}.mp4"], check=True)
+                        "-movflags", "+faststart", "-map_metadata", "-1", final], check=True)
         subprocess.run([*ffmpeg, "-ss", str(max(0, length - 1)), "-i", raw, "-frames:v", "1", "-q:v", "4", out / f"{name}.jpg"], check=True)
 
+        # A new recording gets a new name, so browsers and Cloudflare never show an old one.
+        version = hashlib.sha256(final.read_bytes()).hexdigest()[:8]
+        for old in upload.glob(f"{name}.*.mp4"):
+            old.unlink()
+        video = Path(shutil.move(final, upload / f"{name}.{version}.mp4"))
+
+    known = json.loads(versions.read_text()) if versions.exists() else {}
+    versions.write_text(json.dumps(dict(sorted({**known, full: version}.items())), indent=2) + "\n")
     at = sorted(captions)
     for lang in LANGS:
         cues = [f"{clock(starts[a])} --> {clock(starts[b] if b is not None else length)}\n{captions[a][lang]}"
                 for a, b in zip(at, [*at[1:], None])]
         (out / f"{name}.{lang}.vtt").write_text("WEBVTT\n\n" + "\n\n".join(cues) + "\n")
     seatrials("leave", "--yes", check=False)
-    print(f"Done: {out / name}.mp4")
+    print(f"Done. Upload this video to the bucket: {video}")
 
 
 if __name__ == "__main__":
