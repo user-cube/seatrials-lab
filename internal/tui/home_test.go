@@ -26,7 +26,10 @@ func TestHome(t *testing.T) {
 		last *Choice
 		want Choice
 	}{
-		"nothing done":                 {state.State{}, nil, Choice{HomeTasks, "one"}},
+		"nothing done":                 {state.State{}, nil, Choice{HomeTutorial, ""}},
+		"after the tutorial":           {state.State{Tutorial: true}, nil, Choice{HomeTasks, "one"}},
+		"back from the tutorial":       {state.State{Tutorial: true}, &Choice{HomeTutorial, ""}, Choice{HomeTasks, "one"}},
+		"the tutorial in progress":     {state.State{Task: &state.Attempt{ID: "tutorial", Exam: "tutorial", StartedAt: now}}, nil, Choice{HomeContinueTask, ""}},
 		"a task in progress":           {state.State{Task: doing}, nil, Choice{HomeContinueTask, ""}},
 		"a mock exam in progress":      {state.State{Task: doing, Exam: mock}, nil, Choice{HomeContinueExam, "two"}},
 		"a mock exam that ended":       {state.State{Exam: &state.Exam{ID: "two", FinishedAt: &now}}, nil, Choice{HomeTasks, "one"}},
@@ -69,11 +72,11 @@ func TestHome(t *testing.T) {
 
 	// Each row shows when it is selected, also in a small terminal.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 8})
-	for _, row := range []string{"▌ ONE", "▌ TWO", "▌ Mock exam", "▌ Open lab", "▌ Surprise", "▌ Surprise"} {
+	for _, row := range []string{"▌ ONE", "▌ TWO", "▌ Mock exam", "▌ Open lab", "▌ Surprise", "▌ Tutorial", "▌ Tutorial"} {
 		press(tea.KeyDown)
 		shows(8, row)
 	}
-	press(tea.KeyUp, tea.KeyUp, tea.KeyEnter)
+	press(tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyEnter)
 	shows(8, "▌ ONE", "q back")
 	if press(tea.KeyEscape); m.(homeModel).mocks {
 		t.Error("esc does not go back from the mock exams")

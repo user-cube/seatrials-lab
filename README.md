@@ -27,13 +27,17 @@ You need macOS or Linux, 4 GB of free memory and about 12 GB of disk. It is test
 seatrials
 ```
 
-It opens a menu: continue what you were doing, choose an exam, take a mock exam or start your own lab. Everything in it also has its own command, below.
+It opens a menu. The first time, choose the **tutorial**: a small task that shows how the tool works, with a note that says what to do next. It takes about 10 minutes, most of them to create the machines, and does not count in your results.
+
+Later, use the menu to continue what you were doing, choose an exam, take a mock exam or start your own lab. Everything in it also has its own command, below. For the tutorial, it is `seatrials tutorial`.
 
 ![The menu, with a task in progress, the exams with the number of tasks solved, the mock exam and the open lab](docs/images/menu.png)
 
-## Do a task
+The tutorial, without the wait for the machines:
 
-![A task from start to end: choose it, open a shell in the broken node, repair it and check the work](docs/images/tour.gif)
+![The tutorial from start to end: check the task, open the solution, use a shell and check again](docs/images/tour.gif)
+
+## Do a task
 
 1. Choose a task, and press Enter to start it. The first time takes about 5 minutes, and then about 2.
 

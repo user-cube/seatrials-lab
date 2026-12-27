@@ -41,6 +41,15 @@ def neutral_prompt():
             time.sleep(2)
 
 
+def new_user():
+    """Forgets that somebody did the tutorial, so the menu starts at it."""
+    path = Path(HOME) / "state.json"
+    if path.exists():
+        state = json.loads(path.read_text())
+        state.pop("tutorial", None)
+        path.write_text(json.dumps(state))
+
+
 def parse(text):
     """Splits a tape into its task, its commands and its captions: {command number: {lang: text}}."""
     task, commands, captions = None, [], {}
@@ -100,6 +109,7 @@ def main():
     print("Preparing the machines (about 3 minutes, or 6 the first time)")
     seatrials("leave", "--yes", check=False)
     seatrials("reset", "--progress", "--yes", check=False)
+    new_user()
     if task:
         seatrials("start", task, "--yes")
         neutral_prompt()

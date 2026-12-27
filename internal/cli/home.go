@@ -37,6 +37,8 @@ func home(cmd *cobra.Command) error {
 		switch choice.Do {
 		case tui.HomeContinueTask:
 			err = showView(cmd, l, true)
+		case tui.HomeTutorial:
+			err = runTutorial(cmd, false, true)
 		case tui.HomeTasks:
 			err = pickTasks(cmd, choice.Exam, true)
 		case tui.HomeContinueExam:

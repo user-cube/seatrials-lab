@@ -1,0 +1,9 @@
+# Not an exam: a task needs one to belong to.
+name: Tutorial
+title: Learn how the tool works
+pass: 100
+domains:
+  Learn the tool: 100
+docs:
+  - name: Kubernetes
+    url: https://kubernetes.io/docs/

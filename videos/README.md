@@ -4,7 +4,7 @@ Each `.tape` file here is a video for the [Sea Trials](https://seatrials.ruicoel
 
 | Tape | What it shows | Where |
 |---|---|---|
-| `tour` | A task from start to end, with the menu of the tool | "How to start" on the tasks page, and the README |
+| `tour` | The tutorial, from the menu to the end | "How to start" on the tasks page, and the README |
 | `<exam>/<task>` | The solution of that task, step by step | The solution of the task on the site |
 
 ## Record a video
@@ -28,7 +28,7 @@ After the recording, the program runs the checks of the task. If one fails, it d
 The GIF of the README comes from the same video:
 
 ```bash
-ffmpeg -y -i videos/upload/seatrials/tour.*.mp4 -vf "fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=32[p];[b][p]paletteuse=dither=none" docs/images/tour.gif
+ffmpeg -y -i videos/upload/seatrials/tour.*.mp4 -vf "fps=8,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" docs/images/tour.gif
 ```
 
 ## Write a tape

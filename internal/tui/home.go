@@ -13,12 +13,14 @@ import (
 
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/internal/tutorial"
 )
 
 // What the user can choose in the home screen.
 const (
 	HomeContinueTask = "continue-task"
 	HomeContinueExam = "continue-exam"
+	HomeTutorial     = "tutorial"
 	HomeTasks        = "tasks"
 	HomeMock         = "mock"
 	HomeOpen         = "open"
@@ -81,7 +83,8 @@ func newHome(exams []*task.Exam, all []*task.Task, st *state.State, last *Choice
 	for _, e := range exams {
 		m.tasks[e.ID], _ = task.Of(all, e.ID)
 	}
-	if last != nil {
+	// After the tutorial come the exams.
+	if last != nil && (last.Do != HomeTutorial || !st.Tutorial) {
 		m.mocks = last.Do == HomeMock
 		if m.selectRow(*last) {
 			return m
@@ -118,7 +121,11 @@ func (m homeModel) choices() []Choice {
 
 func (m homeModel) rows() []homeRow {
 	var rows []homeRow
+	learn := homeRow{Choice{HomeTutorial, ""}, "Tutorial", "learn how the tool works, with a small task"}
 	if !m.mocks {
+		if m.st.New() {
+			rows = append(rows, homeRow{name: "Start here"}, learn, homeRow{})
+		}
 		if r, ok := m.inProgress(); ok {
 			rows = append(rows, homeRow{name: "In progress"}, r, homeRow{})
 		}
@@ -141,6 +148,9 @@ func (m homeModel) rows() []homeRow {
 			note = "something is broken: find it and repair it"
 		}
 		rows = append(rows, homeRow{Choice{HomeBreak, ""}, "Surprise fault", note})
+	}
+	if !m.st.New() {
+		rows = append(rows, learn)
 	}
 	if m.st.Lab != "" || m.st.Exam.Running() {
 		rows = append(rows, homeRow{Choice{HomeLeave, ""}, "Leave the lab", "delete the machines of your task, and keep your results"})
@@ -190,6 +200,9 @@ func (m homeModel) inProgress() (homeRow, bool) {
 	a := m.st.Task
 	if a == nil || a.FinishedAt != nil {
 		return homeRow{}, false
+	}
+	if a.ID == tutorial.ID {
+		return homeRow{Choice{HomeContinueTask, ""}, "Tutorial", "learn how the tool works"}, true
 	}
 	for _, e := range m.exams {
 		for _, t := range m.tasks[e.ID] {
@@ -314,6 +327,8 @@ func (m homeModel) View() tea.View {
 		enter = "continue"
 	case HomeTasks:
 		enter = "choose a task"
+	case HomeTutorial:
+		enter = "start"
 	}
 	if m.mocks {
 		title, enter, quit = "Choose the exam of your mock exam", "next", "back"
