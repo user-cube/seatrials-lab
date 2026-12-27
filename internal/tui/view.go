@@ -93,6 +93,8 @@ type model struct {
 	// revealed is true after the user asks for the solution of a task that is
 	// not solved, so there is only one question.
 	revealed bool
+	// shelled is true after the user leaves a shell, for the tutorial.
+	shelled bool
 	// steps is how many steps of the solution show. A solved task shows all.
 	steps int
 	// next is the task to do after this one. It is nil when it is not solved,
@@ -210,7 +212,7 @@ func (m *model) load() bool {
 
 // restart goes back to the text of the task, for a new attempt.
 func (m *model) restart() {
-	m.tab, m.offsets, m.asking, m.revealed, m.steps = tabTask, [tabs]int{}, "", false, 1
+	m.tab, m.offsets, m.asking, m.revealed, m.shelled, m.steps = tabTask, [tabs]int{}, "", false, false, 1
 }
 
 func sameTime(a, b *time.Time) bool {
@@ -265,6 +267,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg { return closedMsg{err} })
 	case closedMsg:
 		m.note = shellNote(msg.err)
+		m.shelled = m.shelled || m.note == ""
 		m.now = time.Now()
 		m.load()
 		m.layout()
@@ -445,7 +448,7 @@ func (m *model) layout() {
 		return
 	}
 	m.body.SetWidth(m.bodyWidth())
-	m.body.SetHeight(max(1, m.height-headerLines-5))
+	m.body.SetHeight(max(1, m.height-headerLines-5-strings.Count(m.coach(), "\n")))
 	offset := m.body.YOffset()
 	m.body.SetContent(m.content())
 	m.body.SetYOffset(offset)
@@ -666,7 +669,7 @@ func (m model) View() tea.View {
 	if m.sideWidth() > 0 {
 		body = beside(body, m.side(), m.body.Height())
 	}
-	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + body + "\n" + line + "\n" +
+	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + m.coach() + body + "\n" + line + "\n" +
 		lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"

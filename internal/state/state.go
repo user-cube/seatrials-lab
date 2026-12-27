@@ -30,8 +30,15 @@ type State struct {
 	Exam *Exam `json:"exam,omitempty"`
 	// Best keeps the best result of each task.
 	Best map[string]Best `json:"best,omitempty"`
+	// Tutorial is true after the user solves the task of the tutorial.
+	Tutorial bool `json:"tutorial,omitempty"`
 	// Seconds is how long each step of the setup took the last time.
 	Seconds map[string]float64 `json:"seconds,omitempty"`
+}
+
+// New is true until the user does something with the tasks.
+func (s *State) New() bool {
+	return !s.Tutorial && s.Task == nil && s.Exam == nil && len(s.Best) == 0
 }
 
 // Open is a lab that the user shapes: a number of nodes, with a cluster or

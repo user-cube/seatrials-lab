@@ -66,9 +66,11 @@ var kubeletScript string
 
 // Lab controls the VMs in one folder.
 type Lab struct {
-	Lima     lima.Client
-	Store    state.Store
-	Tasks    []*task.Task
+	Lima  lima.Client
+	Store state.Store
+	Tasks []*task.Task
+	// Tutorial is a task outside of the exams, and has no result.
+	Tutorial *task.Task
 	Progress progress.Reporter
 
 	step      string
@@ -90,6 +92,9 @@ func (l *Lab) Current(a *state.Attempt) (*task.Task, error) { return l.TaskOf(a.
 func (l *Lab) TaskOf(id, exam string) (*task.Task, error) {
 	if t := task.Find(l.Tasks, id, exam); t != nil {
 		return t, nil
+	}
+	if l.Tutorial != nil && l.Tutorial.ID == id {
+		return l.Tutorial, nil
 	}
 	return nil, fmt.Errorf("there is no task %q: run \"seatrials list\" to see them", id)
 }
@@ -719,7 +724,11 @@ func (l *Lab) check(ctx context.Context, keep bool) (*task.Task, *state.Attempt,
 		return nil, nil, ctx.Err()
 	}
 	st.Task.Record(results, now)
-	if keep {
+	switch {
+	case !keep:
+	case t == l.Tutorial:
+		st.Tutorial = st.Tutorial || st.Task.FinishedAt != nil
+	default:
 		st.Keep(st.Task)
 	}
 	return t, st.Task, l.Store.Save(st)

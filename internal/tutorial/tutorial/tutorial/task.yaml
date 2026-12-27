@@ -1,0 +1,49 @@
+title: Give an application more Pods
+domain: Learn the tool
+minutes: 5
+lab: cluster
+topics: [tutorial]
+
+statement: |
+  ## Node
+
+  Work on `lab-cp`. `kubectl` works there, also as `k`.
+
+  ```bash
+  seatrials ssh lab-cp
+  ```
+
+  ## Task
+
+  The Deployment `web` in the namespace `shop` has only 1 Pod. Give it 3.
+
+  ## Requirements
+
+  - The Deployment `web` asks for 3 Pods
+  - The 3 Pods are ready
+
+setup:
+  - nodes: [lab-cp]
+    script: setup.sh
+
+solution:
+  - nodes: [lab-cp]
+    script: fix.sh
+
+checks:
+  - name: The Deployment web asks for 3 Pods
+    points: 1
+    node: lab-cp
+    expected: 3 Pods
+    run: |
+      want=$(kubectl get deployment web -n shop -o jsonpath='{.spec.replicas}') || exit 1
+      if [ "$want" = 1 ]; then echo '1 Pod'; else echo "$want Pods"; fi
+      [ "$want" = 3 ]
+  - name: The 3 Pods are ready
+    points: 2
+    node: lab-cp
+    expected: 3 ready
+    run: |
+      ready=$(kubectl get deployment web -n shop -o jsonpath='{.status.readyReplicas}') || exit 1
+      echo "${ready:-0} ready"
+      [ "$ready" = 3 ]

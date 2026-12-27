@@ -26,6 +26,7 @@ import (
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
 	"github.com/user-cube/seatrials-lab/internal/tui"
+	"github.com/user-cube/seatrials-lab/internal/tutorial"
 	"github.com/user-cube/seatrials-lab/internal/update"
 	"github.com/user-cube/seatrials-lab/tasks"
 )
@@ -74,10 +75,14 @@ func newLab() (*lab.Lab, error) {
 	if err != nil {
 		return nil, err
 	}
+	first, err := tutorial.Load(lab.Nodes)
+	if err != nil {
+		return nil, err
+	}
 	return &lab.Lab{
 		Lima:  lima.Client{Home: filepath.Join(dir, "lima")},
 		Store: state.Store{Dir: dir},
-		Tasks: all,
+		Tasks: all, Tutorial: first,
 		// Commands with long work replace this with a live view.
 		Progress: &tui.Plain{Out: os.Stderr},
 	}, nil
@@ -211,6 +216,7 @@ func root() *cobra.Command {
 			exams = append(exams, examCmd(e))
 		}
 	}
+	group("first", "The first time:", tutorialCmd())
 	group("exams", "Exams, to choose a task or take a mock exam:", exams...)
 	group("tasks", "Tasks:", listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(), resultsCmd())
 	group("open", "Your own lab:", openCmd(), breakCmd())
@@ -346,6 +352,8 @@ type startOptions struct {
 	plain, yes bool
 	// back is true when there is another screen behind the view.
 	back bool
+	// before runs after the questions, and before the work.
+	before func()
 }
 
 func startTask(cmd *cobra.Command, id string, o startOptions) error {
@@ -360,6 +368,9 @@ func startTask(cmd *cobra.Command, id string, o startOptions) error {
 		}
 		if err := confirmReplace(l, o.yes); err != nil {
 			return err
+		}
+		if o.before != nil {
+			o.before()
 		}
 		return live(ctx, l, "Starting "+t.ID, false, func(ctx context.Context) error {
 			return l.Start(ctx, t)
@@ -805,7 +816,7 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		dir, err := folder()
 		switch cmd.Name() {
-		case root.Name(), "list", "start", "view", "check", "solution", "up", "open", "status", "version":
+		case root.Name(), "tutorial", "list", "start", "view", "check", "solution", "up", "open", "status", "version":
 		default:
 			if cmd.Annotations[examKey] == "" {
 				return

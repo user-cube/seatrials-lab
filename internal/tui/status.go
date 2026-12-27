@@ -10,6 +10,7 @@ import (
 	"github.com/user-cube/seatrials-lab/internal/lima"
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/internal/tutorial"
 )
 
 // Status renders the work in progress, the VMs, and the commands that make
@@ -37,7 +38,11 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 		word := cyan.Render("in progress")
 		if st.Task.FinishedAt != nil {
 			word = green.Render("solved")
-			next = append(next, [2]string{"seatrials " + t.Exam.ID, "choose the next task"})
+			choose := "seatrials " + t.Exam.ID
+			if tutorial.Is(t) {
+				choose = "seatrials"
+			}
+			next = append(next, [2]string{choose, "choose the next task"})
 		} else {
 			next = append(next, [2]string{"seatrials view", "continue the task"})
 		}

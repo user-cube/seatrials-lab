@@ -16,6 +16,12 @@ Every exam uses the same two nodes: `lab-cp`, the control plane, and `lab-w1`, a
 
 Use `sudo` for the commands that need root. `kubectl` works only for your own user, so after `sudo -i` it says `localhost:8080 was refused`.
 
+## The tutorial
+
+`seatrials tutorial` starts a small task on real machines, with five notes: check the task, open the solution, use a shell, check again and leave. Each one changes when you do what it says. If you close it in the middle, the same command continues it.
+
+It belongs to no exam, so it is not in the lists, the mock exams or your results. The menu shows it first until you start your first task, and then at the end.
+
 ## Tasks and results
 
 ![The list of the CKA tasks on the left, and the details of the selected one on the right](images/list.png)
