@@ -134,7 +134,7 @@ func (m homeModel) rows() []homeRow {
 	rows = append(rows, homeRow{name: "More"},
 		homeRow{Choice{homeMocks, ""}, "Mock exam", "several tasks with one clock, and a score at the end"},
 		homeRow{Choice{HomeOpen, ""}, open, note})
-	if m.st.Open != nil && m.st.Open.Ready {
+	if m.st.Open != nil && m.st.Open.Ready && !m.st.Open.Empty {
 		note = "break something, for you to find and repair"
 		if m.st.Open.Fault != nil {
 			note = "something is broken: find it and repair it"

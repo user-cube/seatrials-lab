@@ -144,6 +144,7 @@ eval "$(seatrials env)"
 
 | Command | What it does |
 |---|---|
+| `seatrials status` | Show your task, the time, the VMs that run and the memory that they can use |
 | `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts the lab of the tasks again, and `seatrials open` the open lab |
 | `seatrials reset` | Replace the lab of the tasks with a clean one |
 | `seatrials delete` | Delete every VM of the tool, also the open lab and its copies. Your best results stay |

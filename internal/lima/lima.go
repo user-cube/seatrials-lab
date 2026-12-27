@@ -71,11 +71,30 @@ func (c Client) Installed(ctx context.Context) error {
 	return nil
 }
 
+// VM is a virtual machine as limactl lists it. Status is Running or Stopped,
+// among others, and Memory is the most that it can use, in bytes.
+type VM struct {
+	Name, Status string
+	Memory       int64
+}
+
 // Statuses maps the name of each VM to its status, such as Running or Stopped.
 func (c Client) Statuses(ctx context.Context) (map[string]string, error) {
+	all, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	statuses := map[string]string{}
+	for _, vm := range all {
+		statuses[vm.Name] = vm.Status
+	}
+	return statuses, nil
+}
+
+// List returns every VM of the tool.
+func (c Client) List(ctx context.Context) ([]VM, error) {
 	if _, err := os.Stat(c.Home); errors.Is(err, os.ErrNotExist) {
-		return statuses, nil
+		return nil, nil
 	}
 	var stderr bytes.Buffer
 	cmd := c.command(ctx, "list", "--json")
@@ -84,15 +103,16 @@ func (c Client) Statuses(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("limactl list: %w\n%s", err, stderr.String())
 	}
+	var all []VM
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
-		var vm struct{ Name, Status string }
+		var vm VM
 		if err := dec.Decode(&vm); errors.Is(err, io.EOF) {
-			return statuses, nil
+			return all, nil
 		} else if err != nil {
 			return nil, err
 		}
-		statuses[vm.Name] = vm.Status
+		all = append(all, vm)
 	}
 }
 

@@ -209,7 +209,7 @@ func root() *cobra.Command {
 	group("exams", "Exams, to choose a task or take a mock exam:", exams...)
 	group("tasks", "Tasks:", listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(), resultsCmd())
 	group("open", "Your own lab:", openCmd(), breakCmd())
-	group("machines", "Virtual machines:", sshCmd(), envCmd(), upCmd(), downCmd(), resetCmd(), deleteCmd())
+	group("machines", "Virtual machines:", statusCmd(), sshCmd(), envCmd(), upCmd(), downCmd(), resetCmd(), deleteCmd())
 	cmd.AddCommand(verifyCmd(), exportCmd(), versionCmd())
 	return cmd
 }
@@ -761,7 +761,7 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		dir, err := folder()
 		switch cmd.Name() {
-		case root.Name(), "list", "start", "view", "check", "solution", "up", "open", "version":
+		case root.Name(), "list", "start", "view", "check", "solution", "up", "open", "status", "version":
 		default:
 			if cmd.Annotations[examKey] == "" {
 				return

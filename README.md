@@ -95,6 +95,7 @@ A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has t
 ## More
 
 - [The guide](docs/guide.md): how the mock exam works, `kubectl` from your computer, disk space and settings
+- `seatrials status`: your task, the time and the machines that run
 - `seatrials --help`: every command, in groups
 - [CONTRIBUTING.md](CONTRIBUTING.md): add a task. It needs no Go code
 
