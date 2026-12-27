@@ -38,5 +38,6 @@ Sleep 4s
 ```
 
 - Use `Wait+Screen /text/` after a command that takes time, and not a long `Sleep`.
+- `Wait+Screen` does not find a text that continues on the next line. After a long line, use `Wait /\$$/`, which waits for the prompt.
 - `Hide` and `Show` cut a wait. Say so in the caption if the wait is long.
 - Keep a video under 90 seconds, and give people about 4 seconds to read a result.
