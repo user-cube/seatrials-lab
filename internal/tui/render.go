@@ -221,6 +221,11 @@ func TimeBar(a *state.Attempt, minutes, width int, now time.Time) string {
 
 // Results renders each check, and what to do next.
 func Results(a *state.Attempt, width int) string {
+	return results(a, width, "Compare your work with the solution: seatrials solution")
+}
+
+// results renders each check. The hint shows when the task is solved.
+func results(a *state.Attempt, width int, hint string) string {
 	var b strings.Builder
 	passed := 0
 	for _, r := range a.Results {
@@ -241,7 +246,7 @@ func Results(a *state.Attempt, width int) string {
 			took = " in " + duration(a.Elapsed(*a.FinishedAt))
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", green.Bold(true).Render("Task solved"+took),
-			faint.Render("Compare your work with the solution: seatrials solution"))
+			faint.Render(hint))
 	} else {
 		fmt.Fprintf(&b, "\n%s", yellow.Render(fmt.Sprintf("%d of %d checks passed. ", passed, len(a.Results)))+
 			faint.Render("Some changes need up to 1 minute to show."))

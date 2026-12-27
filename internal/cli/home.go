@@ -28,9 +28,6 @@ func home(cmd *cobra.Command) error {
 			return err
 		}
 		choice, err = tui.Home(cmd.Context(), exams, l.Tasks, st, choice)
-		if errors.Is(err, tui.ErrClosed) {
-			return nil
-		}
 		if err != nil || choice == nil {
 			return err
 		}
@@ -39,7 +36,7 @@ func home(cmd *cobra.Command) error {
 		last := false
 		switch choice.Do {
 		case tui.HomeContinueTask:
-			err = showView(cmd.Context(), l)
+			err = showView(cmd, l, true)
 		case tui.HomeTasks:
 			err = pickTasks(cmd, choice.Exam, true)
 		case tui.HomeContinueExam:
@@ -51,11 +48,8 @@ func home(cmd *cobra.Command) error {
 		case tui.HomeBreak:
 			last, err = true, runCommand(cmd, breakCmd())
 		}
-		switch {
-		case errors.Is(err, tui.ErrClosed):
-			return nil
-		case errors.Is(err, errFailed): // the answer to a question was no
-		case err != nil || last:
+		// Without a yes to a question, the menu opens again.
+		if last && err == nil || err != nil && !errors.Is(err, errFailed) {
 			return err
 		}
 	}

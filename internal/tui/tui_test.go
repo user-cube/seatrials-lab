@@ -214,8 +214,8 @@ func TestSolutionInsideTheView(t *testing.T) {
 	send(tea.WindowSizeMsg{Width: 80, Height: 30})
 	s := press('s')
 	expect("before a check", s, false)
-	if strings.Contains(s, "solution") {
-		t.Error("the key shows before a check")
+	if !strings.Contains(s, "opens after your first check") {
+		t.Errorf("the tab does not say when it opens:\n%s", s)
 	}
 
 	attempt.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
@@ -243,6 +243,106 @@ func TestSolutionInsideTheView(t *testing.T) {
 	expect("new attempt", send(tick(time.Now())), false)
 }
 
+func TestTabsAndTheNextTask(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	exam := &task.Exam{Name: "ONE", Docs: []task.Doc{{Name: "Helm", URL: "https://helm.sh/docs/"}}}
+	var all []*task.Task
+	for _, id := range []string{"a", "b", "c"} {
+		all = append(all, &task.Task{ID: id, Exam: exam, Title: "Task " + id, Domain: "Storage", Minutes: 7,
+			Statement: strings.Repeat("Line.\n\n", 40), Explanation: "Turn it on.", Checks: []task.Check{{Name: "It works", Points: 5}}})
+	}
+	st := &state.State{Task: &state.Attempt{ID: "a", StartedAt: time.Now()}, Best: map[string]state.Best{"b": {Points: 5, Total: 5}}}
+	save := func() {
+		t.Helper()
+		if err := store.Save(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {}, back: true,
+		find:     func(*state.Attempt) (*task.Task, error) { return all[0], nil },
+		nextTask: func(st *state.State) *task.Task { return Next(all, st) }}
+	m.load()
+	var cmd tea.Cmd
+	send := func(msg tea.Msg) string {
+		var next tea.Model
+		next, cmd = m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	on := func(step string, tab int) {
+		t.Helper()
+		if m.tab != tab {
+			t.Errorf("%s: tab %d is open, want %d", step, m.tab, tab)
+		}
+	}
+	has := func(s string, wants ...string) {
+		t.Helper()
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%q is missing in:\n%s", want, s)
+			}
+		}
+	}
+	send(tea.WindowSizeMsg{Width: 100, Height: 20})
+	has(press('2'), "You have not checked your work yet")
+	press('n')
+	press('r')
+	if m.asking != "" {
+		t.Error("it offers the next task before this one is solved")
+	}
+
+	// Each tab stays where the user left it.
+	press('1')
+	press('G')
+	end := m.body.YOffset()
+	press('4')
+	press('1')
+	if end == 0 || m.body.YOffset() != end {
+		t.Errorf("the task is at line %d, want %d", m.body.YOffset(), end)
+	}
+
+	// Tab goes past the solution while it is closed.
+	st.Task.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
+	save()
+	send(tick(time.Now()))
+	on("a check from another terminal", tabChecks)
+	send(tea.KeyPressMsg{Code: tea.KeyTab})
+	on("tab", tabDocs)
+	send(tea.KeyPressMsg{Code: tea.KeyLeft})
+	on("left", tabChecks)
+	press('3')
+	press('y')
+	on("yes to the solution", tabSolution)
+	press('1')
+	press('3')
+	on("the second time", tabSolution)
+
+	// The next task is the first one that is not solved.
+	st.Task.Record([]state.Result{{Name: "It works", Points: 5, Passed: true}}, time.Now())
+	st.Keep(st.Task)
+	save()
+	has(send(doneMsg{}), "2 Checks 1/1", "Next  Task c", "n next task", "r do it again", "q back")
+	has(press('n'), "Start c?")
+	if press('x'); m.action != "" || cmd != nil {
+		t.Error("no starts the next task")
+	}
+	press('r')
+	if press('y'); m.action != ViewAgain || cmd == nil {
+		t.Errorf("the action is %q, want %q", m.action, ViewAgain)
+	}
+	press('n')
+	if press('y'); m.action != ViewNext || cmd == nil || m.next != all[2] {
+		t.Errorf("the action is %q with %v, want %q with c", m.action, m.next, ViewNext)
+	}
+
+	st.Best["c"] = state.Best{Points: 5, Total: 5}
+	if next := Next(all, st); next != nil {
+		t.Errorf("every task is solved, and the next one is %s", next.ID)
+	}
+}
+
 func TestDocsOfAnExamWithoutBrowser(t *testing.T) {
 	got := ansi.Strip(Docs(&task.Exam{Name: "LFCS", Offline: true}, 80))
 	if !strings.Contains(got, "manual pages") || strings.Contains(got, "kubernetes.io") {
@@ -266,8 +366,8 @@ func TestDocsInsideTheView(t *testing.T) {
 		return ansi.Strip(m.View().Content)
 	}
 	d := tea.KeyPressMsg{Code: 'd', Text: "d"}
-	if s := send(tea.WindowSizeMsg{Width: 80, Height: 30}); !strings.Contains(s, "d allowed docs") {
-		t.Errorf("the key does not show:\n%s", s)
+	if s := send(tea.WindowSizeMsg{Width: 80, Height: 30}); !strings.Contains(s, "4 Docs") {
+		t.Errorf("the tab does not show:\n%s", s)
 	}
 	if s := send(d); !strings.Contains(s, "https://helm.sh/docs/") || !strings.Contains(s, "open in the CKA") || strings.Contains(s, "Do it.") {
 		t.Errorf("the sites do not show in place of the task:\n%s", s)

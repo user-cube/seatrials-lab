@@ -43,7 +43,7 @@ func Main() int {
 	notice()
 	var exit *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, tui.ErrClosed):
 		return 0
 	case errors.Is(err, errFailed):
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
@@ -114,24 +114,60 @@ func live(ctx context.Context, l *lab.Lab, title string, brief bool, work func(c
 	})
 }
 
-// showView opens the view of the current task. A check from the view takes the
-// lock only while it runs, like the check command.
-func showView(ctx context.Context, l *lab.Lab) error {
-	if st, err := l.Store.Load(); err != nil || st.Exam.Running() {
-		return errors.Join(err, lab.ErrExam)
+// showView opens the view of the current task, and starts the next one if the
+// user asks for it. A check from the view takes the lock only while it runs,
+// like the check command. With back, there is another screen behind the view.
+func showView(cmd *cobra.Command, l *lab.Lab, back bool) error {
+	st, err := l.Store.Load()
+	if err != nil {
+		return err
 	}
-	return tui.View(ctx, l.Store, l.Current, func(ctx context.Context, r progress.Reporter) error {
-		unlock, err := l.Store.Lock()
-		if err != nil {
-			return err
+	if st.Exam.Running() {
+		return lab.ErrExam
+	}
+	// exam is the one that the user chose the task from.
+	exam := func(a *state.Attempt) string {
+		if a.Exam != "" {
+			return a.Exam
 		}
-		defer unlock()
-		l.Progress = r
-		if _, _, err := l.Check(ctx, true); err != nil {
-			return err
+		if t, err := l.Current(a); err == nil {
+			return t.Exam.ID
 		}
-		return l.SyncKubeconfig(ctx)
+		return ""
+	}
+	action, next, err := tui.View(cmd.Context(), tui.ViewOptions{
+		Store: l.Store, Find: l.Current, Back: back,
+		Next: func(st *state.State) *task.Task {
+			some, err := task.Of(l.Tasks, exam(st.Task))
+			if err != nil {
+				return nil
+			}
+			return tui.Next(some, st)
+		},
+		Check: func(ctx context.Context, r progress.Reporter) error {
+			unlock, err := l.Store.Lock()
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			l.Progress = r
+			if _, _, err := l.Check(ctx, true); err != nil {
+				return err
+			}
+			return l.SyncKubeconfig(ctx)
+		},
 	})
+	if err != nil || action == "" {
+		return err
+	}
+	if st, err = l.Store.Load(); err != nil || st.Task == nil {
+		return err
+	}
+	id := st.Task.ID
+	if action == tui.ViewNext {
+		id = next.ID
+	}
+	return startTask(cmd, id, startOptions{exam: exam(st.Task), back: back})
 }
 
 func root() *cobra.Command {
@@ -205,11 +241,7 @@ func examCmd(e *task.Exam) *cobra.Command {
 			if list || !interactive() {
 				return printList(e.ID)
 			}
-			err := pickTasks(cmd, e.ID, false)
-			if errors.Is(err, tui.ErrClosed) {
-				return nil
-			}
-			return err
+			return pickTasks(cmd, e.ID, false)
 		},
 	}
 	cmd.Flags().BoolVarP(&list, "list", "l", false, "print the tasks and exit")
@@ -248,9 +280,9 @@ func pickTasks(cmd *cobra.Command, exam string, back bool) error {
 			return err
 		}
 		if !st.Exam.Running() && st.Task != nil && st.Task.ID == t.ID && st.Task.FinishedAt == nil {
-			err = showView(cmd.Context(), l)
+			err = showView(cmd, l, true)
 		} else {
-			err = startTask(cmd, t.ID, exam, false, false)
+			err = startTask(cmd, t.ID, startOptions{exam: exam, back: true})
 		}
 		// Without a yes to replace the work, the list opens again.
 		if err != nil && !errors.Is(err, errFailed) {
@@ -289,30 +321,39 @@ func listCmd() *cobra.Command {
 }
 
 func startCmd() *cobra.Command {
-	var plain, yes bool
+	var o startOptions
 	cmd := &cobra.Command{
 		Use: "start <task>", Short: "Prepare a task on a clean lab and show it", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return startTask(cmd, args[0], "", plain, yes)
+			return startTask(cmd, args[0], o)
 		},
 	}
-	cmd.Flags().BoolVar(&plain, "no-tui", false, "print the task and exit")
-	yesFlag(cmd, &yes)
+	cmd.Flags().BoolVar(&o.plain, "no-tui", false, "print the task and exit")
+	yesFlag(cmd, &o.yes)
 	return cmd
 }
 
-// startTask starts a task as one exam has it, or as its own when exam is empty.
-func startTask(cmd *cobra.Command, id, exam string, plain, yes bool) error {
+// startOptions says how to start a task.
+type startOptions struct {
+	// exam is the one to take the task from. When it is empty, the task has its own.
+	exam string
+	// plain prints the task in place of opening the view, and yes asks nothing.
+	plain, yes bool
+	// back is true when there is another screen behind the view.
+	back bool
+}
+
+func startTask(cmd *cobra.Command, id string, o startOptions) error {
 	var l *lab.Lab
 	var t *task.Task
 	// The lock ends before the view opens, so "check" can run next to it.
 	err := withLab(func(ctx context.Context, lb *lab.Lab, _ []string) error {
 		l = lb
 		var err error
-		if t, err = l.TaskOf(id, exam); err != nil {
+		if t, err = l.TaskOf(id, o.exam); err != nil {
 			return err
 		}
-		if err := confirmReplace(l, yes); err != nil {
+		if err := confirmReplace(l, o.yes); err != nil {
 			return err
 		}
 		return live(ctx, l, "Starting "+t.ID, false, func(ctx context.Context) error {
@@ -322,8 +363,8 @@ func startTask(cmd *cobra.Command, id, exam string, plain, yes bool) error {
 	if err != nil {
 		return err
 	}
-	if !plain && interactive() {
-		return showView(cmd.Context(), l)
+	if !o.plain && interactive() {
+		return showView(cmd, l, o.back)
 	}
 	fmt.Println()
 	printStyled(tui.Statement(t, style(), width()))
@@ -346,7 +387,7 @@ func viewCmd() *cobra.Command {
 				if st.Exam.Running() {
 					return runExam(cmd)
 				}
-				return showView(cmd.Context(), l)
+				return showView(cmd, l, false)
 			}
 			if st.Exam.Running() {
 				return lab.ErrExam

@@ -43,7 +43,7 @@ It opens a menu: continue what you were doing, choose an exam, take a mock exam 
    seatrials ssh lab-cp
    ```
 
-3. Press `c` in the first terminal to check your work, and `s` to read the solution.
+3. Press `c` in the first terminal to check your work. Then `3` shows the solution, and `n` starts the next task when this one is solved.
 
 The other exams work the same way, and are experimental: `seatrials ckad`, `cks`, `ckne`, `ica`, `cnpe` and `lfcs`.
 

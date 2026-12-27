@@ -55,30 +55,48 @@ func Pick(ctx context.Context, tasks []*task.Task, st *state.State, back bool) (
 	return nil, err
 }
 
-// newPick selects the task in progress. Without one, it selects the first task
-// that is not solved, after the last one that the user started.
+// newPick selects the task in progress. Without one, it selects the next task.
 func newPick(tasks []*task.Task, st *state.State) pickModel {
 	m := pickModel{all: tasks, tasks: tasks, best: st.Best, body: viewport.New()}
-	last := 0
-	if st.Task != nil && !st.Exam.Running() {
-		for i, t := range tasks {
-			if t.ID == st.Task.ID {
-				last = i
-				if st.Task.FinishedAt == nil {
-					m.current, m.selected = t.ID, i
-					return m
-				}
-			}
-		}
+	last := lastTask(tasks, st)
+	if last >= 0 && st.Task.FinishedAt == nil {
+		m.current, m.selected = tasks[last].ID, last
+		return m
 	}
-	m.selected = last
-	for i := range tasks {
-		if next := (last + i) % len(tasks); !st.Best[tasks[next].ID].Solved() {
-			m.selected = next
-			break
-		}
-	}
+	m.selected = nextPlace(tasks, st, max(0, last))
 	return m
+}
+
+// lastTask is the place of the task in the state, or -1.
+func lastTask(tasks []*task.Task, st *state.State) int {
+	if st.Task == nil || st.Exam.Running() {
+		return -1
+	}
+	return slices.IndexFunc(tasks, func(t *task.Task) bool { return t.ID == st.Task.ID })
+}
+
+// nextPlace is the first task that is not solved, from this place on and around
+// the end. When all of them are, it is this place.
+func nextPlace(tasks []*task.Task, st *state.State, from int) int {
+	for i := range tasks {
+		if next := (from + i) % len(tasks); !st.Best[tasks[next].ID].Solved() {
+			return next
+		}
+	}
+	return from
+}
+
+// Next is the task to do after the one that the user solved, or nil when
+// there are no more.
+func Next(tasks []*task.Task, st *state.State) *task.Task {
+	last := lastTask(tasks, st)
+	if last < 0 {
+		return nil
+	}
+	if next := nextPlace(tasks, st, last); next != last {
+		return tasks[next]
+	}
+	return nil
 }
 
 func (m pickModel) Init() tea.Cmd { return nil }
