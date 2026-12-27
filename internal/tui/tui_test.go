@@ -88,7 +88,7 @@ func TestListShowsTheBestResults(t *testing.T) {
 	out := ansi.Strip(List(all, map[string]state.Best{
 		"a": {Points: 8, Total: 8, Seconds: 300}, "b": {Points: 2, Total: 8},
 	}))
-	for _, want := range []string{" 33%  1 of 3 tasks solved", "solved in 05:00", "best 25%", "not done"} {
+	for _, want := range []string{" 33%  1 of 3 tasks solved", "solved in 05:00", "best 25%", "○ c   5 min  C\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing in:\n%s", want, out)
 		}

@@ -260,7 +260,7 @@ func Report(t *task.Task, a *state.Attempt, width int, now time.Time) string {
 
 // List renders every task with its best result, and the total progress.
 func List(all []*task.Task, best map[string]state.Best) string {
-	text, _ := rows(all, best, "", "")
+	text, _ := rows(all, best, "", "", true)
 	head := "\n"
 	// The list of one exam has no title for it, except to say that it is experimental.
 	if len(all) > 0 && all[0].Exam == all[len(all)-1].Exam && all[0].Exam.Experimental {
@@ -315,9 +315,23 @@ func examTitle(e *task.Exam) string {
 // experimental warns about the exams that are at an early stage.
 const experimental = "The experimental exams are at an early stage. Their tasks can contain several mistakes."
 
-// rows renders the tasks by domain. It marks the selected task and the one in
-// progress, if they are not empty, and returns the line of the selected one.
-func rows(all []*task.Task, best map[string]state.Best, selected, current string) (text string, line int) {
+// progressOf is the mark of a task and its best result in words. A task that
+// the user did not try has no words.
+func progressOf(r state.Best, tried bool) (mark, note string) {
+	switch {
+	case !tried:
+		return faint.Render("○"), ""
+	case r.Solved():
+		return green.Render("✓"), green.Render("solved in " + duration(time.Duration(r.Seconds*float64(time.Second))))
+	}
+	color := scoreColor(r.Points, r.Total)
+	return color.Render("◐"), color.Render(fmt.Sprintf("best %d%%", 100*r.Points/max(1, r.Total)))
+}
+
+// rows renders the tasks by domain, with one line for each. It marks the
+// selected task and the one in progress, if they are not empty, and returns the
+// line of the selected one. Without full, the title and the result do not show.
+func rows(all []*task.Task, best map[string]state.Best, selected, current string, full bool) (text string, line int) {
 	var b strings.Builder
 	names := 0
 	for _, t := range all {
@@ -336,30 +350,53 @@ func rows(all []*task.Task, best map[string]state.Best, selected, current string
 				fmt.Fprintf(&b, "  %s\n\n", examTitle(t.Exam))
 			}
 			exam, domain = t.Exam, t.Domain
-			fmt.Fprintf(&b, "  %s %s\n", cyan.Bold(true).Render(domain),
-				faint.Render(fmt.Sprintf("%d%% of the exam", exam.Domains[domain])))
-		}
-		mark, note := faint.Render("○"), faint.Render("not done")
-		if r, ok := best[t.ID]; ok {
-			color := scoreColor(r.Points, r.Total)
-			mark, note = color.Render("◐"), color.Render(fmt.Sprintf("best %d%%", 100*r.Points/max(1, r.Total)))
-			if r.Solved() {
-				mark = green.Render("✓")
-				note = green.Render("solved in " + duration(time.Duration(r.Seconds*float64(time.Second))))
+			weight := fmt.Sprintf("%d%%", exam.Domains[domain])
+			if full {
+				weight += " of the exam"
 			}
+			fmt.Fprintf(&b, "  %s %s\n", cyan.Bold(true).Render(domain), faint.Render(weight))
 		}
+		r, tried := best[t.ID]
+		mark, note := progressOf(r, tried)
 		if t.ID == current {
-			note = yellow.Render("in progress")
+			mark, note = yellow.Render("▶"), yellow.Render("in progress")
 		}
 		edge, name := " ", bold
 		if t.ID == selected {
 			edge, name = cyan.Render("▌"), cyan.Bold(true)
 			line = strings.Count(b.String(), "\n")
 		}
-		fmt.Fprintf(&b, "%s %s %s  %s\n%s   %s\n", edge, mark, name.Render(fmt.Sprintf("%-*s", names, t.ID)), note,
-			edge, t.Title+faint.Render(fmt.Sprintf(" · %d minutes", t.Minutes)))
+		fmt.Fprintf(&b, "%s %s %s  %s", edge, mark, name.Render(fmt.Sprintf("%-*s", names, t.ID)), faint.Render(fmt.Sprintf("%2d min", t.Minutes)))
+		if full {
+			b.WriteString("  " + t.Title)
+			if note != "" {
+				b.WriteString(faint.Render(" · ") + note)
+			}
+		}
+		b.WriteString("\n")
 	}
 	return b.String(), line
+}
+
+// details renders what the user needs to choose a task.
+func details(t *task.Task, best map[string]state.Best, current string, width int) string {
+	r, tried := best[t.ID]
+	_, note := progressOf(r, tried)
+	if note == "" {
+		note = "not done yet"
+	}
+	start := "a working cluster"
+	if t.Lab == task.LabEmpty {
+		start = "two clean machines"
+	}
+	checks := fmt.Sprintf("%d, for %d points", len(t.Checks), t.Points())
+	field := func(name, value string) string { return faint.Render(fmt.Sprintf("%-8s", name)) + value + "\n" }
+	out := bold.Render(t.Title) + "\n" + cyan.Render(t.Domain) + "\n\n" +
+		field("Time", fmt.Sprintf("%d minutes", t.Minutes)) + field("Checks", checks) + field("Start", start) + field("Best", note)
+	if t.ID == current {
+		out += "\n" + yellow.Render("▶ In progress")
+	}
+	return lipgloss.NewStyle().Width(width).Render(out)
 }
 
 // NewVersion says that there is a newer release, and how to get it.

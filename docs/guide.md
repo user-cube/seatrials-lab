@@ -18,6 +18,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 
 ## Tasks and results
 
+- In the list of tasks, `/` filters by name, title or domain, and Tab goes to the next domain. A wide terminal also shows the details of the selected task.
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
 - You can check a task as many times as you want. You get points for each part that is right.
