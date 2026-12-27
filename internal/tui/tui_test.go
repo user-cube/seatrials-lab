@@ -475,6 +475,66 @@ func TestShellInsideTheView(t *testing.T) {
 	}
 }
 
+func TestChecksNextToTheTask(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Explanation: "Turn it on.", Checks: []task.Check{{Name: "It works", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {},
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
+	m.load()
+	width, height := 170, 24
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		out := ansi.Strip(m.View().Content)
+		if n := lipgloss.Height(out); n != height {
+			t.Errorf("the view has %d lines, the terminal has %d", n, height)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if lipgloss.Width(line) > width {
+				t.Errorf("the line is wider than the terminal: %q", line)
+			}
+		}
+		return out
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	both := func(step, s, a, b string, want bool) {
+		t.Helper()
+		if got := strings.Contains(s, a) && strings.Contains(s, b); got != want {
+			t.Errorf("%s: %q and %q together is %v, want %v:\n%s", step, a, b, got, want, s)
+		}
+	}
+	both("before a check", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "You have not checked your work yet", true)
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Expected: "on", Found: "off"}}, time.Now())
+	save()
+	both("a check", send(doneMsg{}), "Do it.", "✗ It works", true)
+	press('3')
+	both("the solution", press('y'), "Turn it on.", "✗ It works", true)
+	if s := press('2'); strings.Count(s, "✗ It works") != 1 {
+		t.Errorf("the checks do not show once:\n%s", s)
+	}
+
+	// Many checks do not push the rest of the screen away.
+	var many []state.Result
+	for range 30 {
+		many = append(many, state.Result{Name: "One more", Points: 1})
+	}
+	attempt.Record(many, time.Now())
+	save()
+	both("many checks", press('1'), "Do it.", "Press 2 to see all of them.", false)
+	both("many checks", send(tick(time.Now())), "Do it.", "Press 2 to see all of them.", true)
+
+	width = 120
+	both("a narrow terminal", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "One more", false)
+}
+
 func TestEverySolutionHasSteps(t *testing.T) {
 	all, err := task.Load(tasks.FS, lab.Nodes)
 	if err != nil {

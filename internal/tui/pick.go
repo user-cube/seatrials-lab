@@ -296,9 +296,7 @@ func (m pickModel) View() tea.View {
 		if selected != nil {
 			side = details(selected, m.best, m.current, min(width, 60))
 		}
-		height := m.body.Height()
-		bar := faint.Render(strings.TrimSuffix(strings.Repeat(" │\n", height), "\n"))
-		list = lipgloss.JoinHorizontal(lipgloss.Top, list, bar, lipgloss.NewStyle().PaddingLeft(1).MaxHeight(height).Render(side))
+		list = beside(list, side, m.body.Height())
 	}
 	v := tea.NewView(cut.Render("  "+examTitle(m.all[0].Exam)) + "\n" + cut.Render(status) + "\n" +
 		line + "\n" + list + "\n" + line + "\n" + cut.Render("  "+help))

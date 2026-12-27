@@ -148,6 +148,12 @@ func code(text, background string, width int) string {
 	return on.Width(max(8, min(width, maxWidth)-4)).Padding(0, 1).MarginLeft(2).Render(b.String()) + "\n"
 }
 
+// beside puts a second column next to the body, with a line between them.
+func beside(body, side string, height int) string {
+	bar := faint.Render(strings.TrimSuffix(strings.Repeat(" │\n", height), "\n"))
+	return lipgloss.JoinHorizontal(lipgloss.Top, body, bar, lipgloss.NewStyle().PaddingLeft(1).MaxHeight(height).Render(side))
+}
+
 func box(width int) lipgloss.Style {
 	return lipgloss.NewStyle().Width(min(width, maxWidth)).Padding(0, 2)
 }

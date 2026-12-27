@@ -207,7 +207,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.load() {
 			m.layout()
 			// Another terminal ran the check.
-			if m.tab == tabTask && before != nil && m.attempt != nil && before.StartedAt.Equal(m.attempt.StartedAt) {
+			if m.tab == tabTask && m.sideWidth() == 0 && before != nil && m.attempt != nil && before.StartedAt.Equal(m.attempt.StartedAt) {
 				m.show(tabChecks)
 			}
 		}
@@ -224,6 +224,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case doneMsg:
 		m.checking, m.checkErr, m.now = false, msg.err, time.Now()
 		m.load()
+		if m.sideWidth() > 0 {
+			m.layout()
+			return m, nil
+		}
 		m.show(tabChecks)
 		m.offsets[tabChecks] = 0
 		m.body.GotoTop()
@@ -418,11 +422,40 @@ func (m *model) layout() {
 	if m.width == 0 {
 		return
 	}
-	m.body.SetWidth(m.width)
+	m.body.SetWidth(m.bodyWidth())
 	m.body.SetHeight(max(1, m.height-headerLines-5))
 	offset := m.body.YOffset()
 	m.body.SetContent(m.content())
 	m.body.SetYOffset(offset)
+}
+
+// sideWidth is the space for the checks next to the open tab. It is 0 when the
+// terminal is not wide enough, or when the tab has the checks already.
+func (m model) sideWidth() int {
+	const gap, least = 3, 40
+	if left := m.width - maxWidth - gap; m.task != nil && m.err == nil && m.tab != tabChecks && left >= least {
+		return min(left, 70)
+	}
+	return 0
+}
+
+// bodyWidth is the space for the open tab.
+func (m model) bodyWidth() int {
+	if m.sideWidth() > 0 {
+		return maxWidth
+	}
+	return m.width
+}
+
+// side renders the checks next to the open tab. What does not fit is in the tab
+// of the checks.
+func (m model) side() string {
+	height := m.body.Height()
+	lines := strings.Split(strings.TrimRight(bold.Render("  Checks")+"\n\n"+m.checks(m.sideWidth()), "\n"), "\n")
+	if len(lines) > height {
+		lines = append(lines[:max(0, height-1)], "  "+faint.Render("Press ")+cyan.Render("2")+faint.Render(" to see all of them."))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m model) content() string {
@@ -434,7 +467,7 @@ func (m model) content() string {
 	}
 	switch m.tab {
 	case tabChecks:
-		return m.checks()
+		return m.checks(m.width)
 	case tabSolution:
 		if !m.canShowSolution() {
 			return "  The solution opens after your first check. Press " + cyan.Render("c") + " to check your work."
@@ -457,20 +490,20 @@ func (m model) content() string {
 }
 
 // checks renders the results, and what comes next when the task is solved.
-func (m model) checks() string {
+func (m model) checks(width int) string {
 	out := ""
 	if m.checkErr != nil {
-		out = box(m.width).Render(red.Bold(true).Render("The check did not run")+"\n"+m.checkErr.Error()) + "\n\n"
+		out = box(width).Render(red.Bold(true).Render("The check did not run")+"\n"+m.checkErr.Error()) + "\n\n"
 	}
 	if m.attempt.CheckedAt == nil {
 		if out != "" {
 			return out
 		}
-		return "  You have not checked your work yet. Press " + cyan.Render("c") + " to do it, as many times as you want."
+		return box(width).Render("You have not checked your work yet. Press " + cyan.Render("c") + " to do it, as many times as you want.")
 	}
-	out += results(m.attempt, m.width, "Press 3 to compare your work with the solution.")
+	out += results(m.attempt, width, "Press 3 to compare your work with the solution.")
 	if m.next != nil {
-		out += "\n  " + bold.Render("Next") + "  " + m.next.Title + faint.Render(fmt.Sprintf(" · %d minutes · press ", m.next.Minutes)) + cyan.Render("n") + "\n"
+		out += "\n" + box(width).Render(bold.Render("Next")+"  "+m.next.Title+faint.Render(fmt.Sprintf(" · %d minutes · press ", m.next.Minutes))+cyan.Render("n")) + "\n"
 	}
 	return out
 }
@@ -606,7 +639,11 @@ func (m model) View() tea.View {
 	if m.note != "" {
 		help = yellow.Render(m.note)
 	}
-	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + m.body.View() + "\n" + line + "\n" +
+	body := m.body.View()
+	if m.sideWidth() > 0 {
+		body = beside(body, m.side(), m.body.Height())
+	}
+	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + body + "\n" + line + "\n" +
 		lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
