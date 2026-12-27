@@ -62,10 +62,10 @@ func TestPick(t *testing.T) {
 			}
 		}
 	}
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
-	shows("ONE  First exam", "0 of 12 tasks solved", "▌ ○ task-01  in progress", "enter continue")
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 64, Height: 14})
+	shows("ONE  First exam", "0 of 12 tasks solved", "▌ ▶ task-01   5 min  T · in progress", "enter continue")
 	press(tea.KeyDown)
-	shows("▌ ○ task-02  not done", "enter start")
+	shows("▌ ○ task-02   5 min", "enter start")
 	for i := 3; i < 12; i++ {
 		press(tea.KeyDown)
 		shows(fmt.Sprintf("▌ ○ task-%02d", i))
@@ -74,7 +74,11 @@ func TestPick(t *testing.T) {
 	shows("▌ ○ task-11")
 	for i := 10; i >= 0; i-- {
 		press(tea.KeyUp)
-		shows(fmt.Sprintf("▌ ○ task-%02d", i))
+		mark := "○"
+		if i == 1 {
+			mark = "▶" // the task in progress
+		}
+		shows(fmt.Sprintf("▌ %s task-%02d", mark, i))
 	}
 	press(tea.KeyUp)
 	shows("Networking 40% of the exam", "▌ ○ task-00")
@@ -85,5 +89,41 @@ func TestPick(t *testing.T) {
 	m = newPick(all, &state.State{})
 	if cmd := press(tea.KeyEscape); cmd == nil || m.(pickModel).chosen {
 		t.Error("esc does not close the list")
+	}
+
+	// With more room, the details show next to the list.
+	m = newPick(all, &state.State{Best: map[string]state.Best{"task-00": solved}})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 66, Height: 14})
+	shows("▌ ○ task-01   5 min", "│ T", "Networking 40%   ", "Time    5 minutes", "Best    not done yet")
+	press(tea.KeyUp)
+	shows("Best    solved in 00:00")
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
+	shows("task-00   5 min  T · solved in 00:00", "│ T")
+
+	// Tab goes to the first task of the next domain, and around the end.
+	press(tea.KeyTab)
+	shows("▌ ○ task-06", "Storage 60%")
+	press(tea.KeyTab)
+	shows("▌ ✓ task-00")
+
+	// The filter finds the words in any order, and its letters are not keys.
+	write := func(text string) {
+		for _, r := range text {
+			m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		}
+	}
+	write("/STORAGE 7")
+	shows("/ STORAGE 7", "1 of 12 tasks", "▌ ○ task-07", "enter keep the filter")
+	write("q")
+	shows("No task has this text.", "0 of 12 tasks")
+	press(tea.KeyDown, tea.KeyTab)
+	press(tea.KeyBackspace, tea.KeyEnter)
+	shows("▌ ○ task-07", "enter start")
+	press(tea.KeyEscape)
+	shows("▌ ○ task-07", "1 of 12 tasks solved")
+	write("/zzz")
+	press(tea.KeyEnter)
+	if cmd := press(tea.KeyEnter); cmd != nil || m.(pickModel).chosen {
+		t.Error("enter chooses a task from an empty list")
 	}
 }

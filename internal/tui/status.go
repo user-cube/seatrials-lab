@@ -1,0 +1,93 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/user-cube/seatrials-lab/internal/lab"
+	"github.com/user-cube/seatrials-lab/internal/lima"
+	"github.com/user-cube/seatrials-lab/internal/state"
+	"github.com/user-cube/seatrials-lab/internal/task"
+)
+
+// Status renders the work in progress, the VMs, and the commands that make
+// sense now. The task is the current one, or nil. In a mock exam it is the one
+// that the user is at, and only its exam shows.
+func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.Time) string {
+	bar := min(32, max(10, width-46))
+	out, next := "\n", [][2]string{}
+	line := func(name, text string) { out += "  " + faint.Render(fmt.Sprintf("%-10s", name)) + text + "\n" }
+
+	switch {
+	case st.Exam.Running():
+		name := st.Exam.ID
+		if t != nil {
+			name = t.Exam.Name
+		}
+		clock := ExamTime(st.Exam, st.Task, now, bar)
+		if st.Exam.Waiting {
+			clock += faint.Render("  stopped")
+		}
+		line("Mock exam", bold.Render(name)+faint.Render(fmt.Sprintf(" · task %d of %d", st.Exam.At+1, len(st.Exam.Tasks))))
+		line("Time", clock)
+		next = append(next, [2]string{"seatrials " + st.Exam.ID + " --exam", "continue the mock exam"})
+	case st.Task != nil && t != nil:
+		word := cyan.Render("in progress")
+		if st.Task.FinishedAt != nil {
+			word = green.Render("solved")
+			next = append(next, [2]string{"seatrials " + t.Exam.ID, "choose the next task"})
+		} else {
+			next = append(next, [2]string{"seatrials view", "continue the task"})
+		}
+		line("Task", bold.Render(t.ID)+faint.Render(" · "+t.Exam.Name+" · ")+word)
+		line("Time", TimeBar(st.Task, t.Minutes, bar, now))
+		if st.Task.CheckedAt != nil {
+			line("Score", ScoreBar(st.Task.Results, bar))
+		}
+	default:
+		line("Task", faint.Render("none in progress"))
+		next = append(next, [2]string{"seatrials", "choose what to do"})
+	}
+	out += "\n"
+
+	machines := func(name string, vms []lima.VM) (running bool) {
+		for _, vm := range vms {
+			mark, status := faint.Render("○"), faint.Render(strings.ToLower(vm.Status))
+			if vm.Status == lab.Running {
+				mark, status, running = green.Render("●"), "running", true
+			}
+			line(name, mark+" "+fmt.Sprintf("%-10s", vm.Name)+" "+status)
+			name = ""
+		}
+		return running
+	}
+	running := machines("Lab", m.Tasks)
+	if len(m.Tasks) > 0 && !running && (st.Task != nil || st.Lab != "") && !st.Exam.Running() {
+		next = append(next, [2]string{"seatrials up", "start the lab again, with your work"})
+	}
+	open := machines("Open lab", m.Open)
+	if len(m.Open) > 0 && !open && !st.Exam.Running() {
+		next = append(next, [2]string{"seatrials open", "start your open lab again"})
+	}
+	if open && st.Open != nil && st.Open.Fault != nil {
+		line("", yellow.Render("something is broken on purpose"))
+		next = append(next, [2]string{"seatrials break", "see what is broken"})
+	}
+	other := machines("Other", m.Other)
+	if len(m.Tasks)+len(m.Open)+len(m.Other) == 0 {
+		line("Machines", faint.Render("none yet"))
+	}
+	if running || open || other {
+		line("Memory", fmt.Sprintf("up to %.0f GB", m.Memory()))
+		next = append(next, [2]string{"seatrials down", "stop the machines, and keep your work"})
+	}
+
+	wide := len(slices.MaxFunc(next, func(a, b [2]string) int { return len(a[0]) - len(b[0]) })[0])
+	out += "\n"
+	for _, n := range next {
+		out += "  " + cyan.Render(fmt.Sprintf("%-*s", wide, n[0])) + "  " + faint.Render(n[1]) + "\n"
+	}
+	return out + "\n"
+}

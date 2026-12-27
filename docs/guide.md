@@ -18,8 +18,10 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 
 ## Tasks and results
 
+- In the list of tasks, `/` filters by name, title or domain, and Tab goes to the next domain. A wide terminal also shows the details of the selected task.
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
+- A task has four tabs: the text, the checks, the solution and the sites that you can open. Press their number, or Tab. The solution opens after your first check.
 - You can check a task as many times as you want. You get points for each part that is right.
 - Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
 - `seatrials results` saves your best results in a file. Import it on [the website](https://seatrials.ruicoelho.dev), in the page of your exam, to see your weakest domains and what to practice next.
@@ -27,7 +29,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 
 ## What you can open
 
-In the real exam, the browser opens only a few sites. Press `d` in a task to see them, with their links, and press it again to go back. To practice as in the exam, use only those.
+In the real exam, the browser opens only a few sites. Press `4` in a task to see them, with their links, and `1` to go back to the task. To practice as in the exam, use only those.
 
 ## The mock exam
 
@@ -142,6 +144,7 @@ eval "$(seatrials env)"
 
 | Command | What it does |
 |---|---|
+| `seatrials status` | Show your task, the time, the VMs that run and the memory that they can use |
 | `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts the lab of the tasks again, and `seatrials open` the open lab |
 | `seatrials reset` | Replace the lab of the tasks with a clean one |
 | `seatrials delete` | Delete every VM of the tool, also the open lab and its copies. Your best results stay |

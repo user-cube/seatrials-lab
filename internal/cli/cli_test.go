@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +148,27 @@ func TestResultsForTheWebsite(t *testing.T) {
 	}
 	if run("mine.json") == nil {
 		t.Error("it writes over a file of the user")
+	}
+}
+
+func TestHelpGroupsEveryCommand(t *testing.T) {
+	t.Setenv("SEATRIALS_HOME", t.TempDir())
+	for _, c := range root().Commands() {
+		if c.GroupID == "" && !c.Hidden && c.Name() != "version" {
+			t.Errorf("%q has no group in the help", c.Name())
+		}
+	}
+	// The tests have no terminal, so the menu does not open.
+	cmd := root()
+	cmd.SetArgs(nil)
+	var out strings.Builder
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "Virtual machines:") {
+		t.Errorf("got %v and %q, want the help", err, out.String())
+	}
+	cmd = root()
+	cmd.SetArgs([]string{"no-such-command"})
+	if cmd.Execute() == nil {
+		t.Error("an unknown command works")
 	}
 }

@@ -23,10 +23,38 @@ type tick time.Time
 // Check runs the checks of the current task and saves the results.
 type Check func(ctx context.Context, r progress.Reporter) error
 
+// The tabs of the view.
+const (
+	tabTask = iota
+	tabChecks
+	tabSolution
+	tabDocs
+	tabs
+)
+
+// What the user can ask for in the view of a solved task.
+const (
+	ViewNext  = "next"
+	ViewAgain = "again"
+)
+
+// ViewOptions is what the view needs from the commands.
+type ViewOptions struct {
+	Store state.Store
+	Find  func(*state.Attempt) (*task.Task, error)
+	// Next is the task to do after the one in the state, or nil.
+	Next  func(*state.State) *task.Task
+	Check Check
+	// Back is true when there is another screen behind the view.
+	Back bool
+}
+
 type model struct {
-	store state.Store
-	find  func(*state.Attempt) (*task.Task, error)
-	style string
+	store    state.Store
+	find     func(*state.Attempt) (*task.Task, error)
+	nextTask func(*state.State) *task.Task
+	back     bool
+	style    string
 
 	now     time.Time
 	task    *task.Task
@@ -43,17 +71,29 @@ type model struct {
 	checkErr    error
 	frame       int
 
-	// solution shows the solution in place of the task. An unsolved task
-	// asks first.
-	solution, asking bool
-	// docs shows what the real exam can open in place of the task.
-	docs bool
+	tab int
+	// offsets is how far down the user was in each tab.
+	offsets [tabs]int
+	// asking is the question on the screen, if there is one: ViewNext,
+	// ViewAgain, or askSolution.
+	asking string
+	// revealed is true after the user asks for the solution of a task that is
+	// not solved, so there is only one question.
+	revealed bool
+	// next is the task to do after this one. It is nil when it is not solved,
+	// or when it is the last one.
+	next   *task.Task
+	action string
+	closed bool
 }
+
+const askSolution = "solution"
 
 // View shows the current task until the user closes it. It reads the state
 // again every second, so it follows a check from another terminal. The user can
-// also run the check here.
-func View(ctx context.Context, store state.Store, find func(*state.Attempt) (*task.Task, error), check Check) error {
+// also run the check here. The result is ViewNext with a task, ViewAgain, or
+// empty.
+func View(ctx context.Context, o ViewOptions) (action string, next *task.Task, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	style := "light"
@@ -62,19 +102,28 @@ func View(ctx context.Context, store state.Store, find func(*state.Attempt) (*ta
 	}
 	var p *tea.Program
 	var running sync.WaitGroup
-	m := model{store: store, find: find, style: style, now: time.Now(), body: viewport.New(), check: func() {
-		running.Go(func() { p.Send(doneMsg{check(ctx, sender{p})}) })
+	m := model{store: o.Store, find: o.Find, nextTask: o.Next, back: o.Back, style: style, now: time.Now(), body: viewport.New(), check: func() {
+		running.Go(func() { p.Send(doneMsg{o.Check(ctx, sender{p})}) })
 	}}
 	m.load()
+	if m.solved() {
+		m.tab = tabChecks // with the next task
+	}
 	p = tea.NewProgram(m, tea.WithContext(ctx))
-	_, err := p.Run()
+	end, err := p.Run()
 	// Closing the view stops a check that is still running.
 	cancel()
 	running.Wait()
 	if errors.Is(err, tea.ErrProgramKilled) {
-		return context.Canceled
+		return "", nil, context.Canceled
 	}
-	return err
+	if m, ok := end.(model); ok && err == nil {
+		if m.closed {
+			return "", nil, ErrClosed
+		}
+		return m.action, m.next, nil
+	}
+	return "", nil, err
 }
 
 func everySecond() tea.Cmd {
@@ -94,17 +143,27 @@ func (m *model) load() bool {
 	before := m.attempt
 	m.err, m.attempt = nil, st.Task
 	if st.Task == nil {
-		m.task, m.solution, m.asking, m.docs = nil, false, false, false
+		m.task, m.next = nil, nil
+		m.restart()
 		return before != nil
 	}
 	if before == nil || !before.StartedAt.Equal(st.Task.StartedAt) {
-		m.solution, m.asking, m.docs = false, false, false
+		m.restart()
+	}
+	m.next = nil
+	if st.Task.FinishedAt != nil && m.nextTask != nil {
+		m.next = m.nextTask(st)
 	}
 	if m.task == nil || m.task.ID != st.Task.ID {
 		m.task, m.err = m.find(st.Task)
 	}
 	return before == nil || !before.StartedAt.Equal(st.Task.StartedAt) ||
 		!sameTime(before.CheckedAt, st.Task.CheckedAt)
+}
+
+// restart goes back to the text of the task, for a new attempt.
+func (m *model) restart() {
+	m.tab, m.offsets, m.asking, m.revealed = tabTask, [tabs]int{}, "", false
 }
 
 func sameTime(a, b *time.Time) bool {
@@ -118,8 +177,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tick:
 		m.now = time.Time(msg)
+		before := m.attempt
 		if m.load() {
 			m.layout()
+			// Another terminal ran the check.
+			if m.tab == tabTask && before != nil && m.attempt != nil && before.StartedAt.Equal(m.attempt.StartedAt) {
+				m.show(tabChecks)
+			}
 		}
 		return m, everySecond()
 	case frameMsg:
@@ -133,9 +197,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case doneMsg:
 		m.checking, m.checkErr, m.now = false, msg.err, time.Now()
-		m.solution, m.docs = false, false
 		m.load()
-		m.layout()
+		m.show(tabChecks)
+		m.offsets[tabChecks] = 0
 		m.body.GotoTop()
 		return m, nil
 	case tea.WindowSizeMsg:
@@ -143,33 +207,50 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		return m, nil
 	case tea.KeyPressMsg:
-		if m.asking {
-			m.asking = false
-			if msg.String() == "y" {
-				m.showSolution(true)
+		if msg.String() == "ctrl+c" {
+			m.closed = true
+			return m, tea.Quit
+		}
+		if question := m.asking; question != "" {
+			m.asking = ""
+			if msg.String() != "y" {
 				return m, nil
 			}
+			if question == askSolution {
+				m.revealed = true
+				m.show(tabSolution)
+				return m, nil
+			}
+			m.action = question
+			return m, tea.Quit
 		}
 		switch msg.String() {
+		case "1", "2", "3", "4":
+			m.choose(int(msg.String()[0] - '1'))
+			return m, nil
+		case "tab", "right":
+			m.turn(1)
+			return m, nil
+		case "shift+tab", "left":
+			m.turn(-1)
+			return m, nil
 		case "s":
-			switch {
-			case m.solution:
-				m.showSolution(false)
-			case !m.canShowSolution():
-			case m.attempt.FinishedAt == nil:
-				m.asking = true
-			default:
-				m.showSolution(true)
-			}
+			m.toggle(tabSolution)
 			return m, nil
 		case "d":
-			if m.task != nil {
-				m.solution, m.docs = false, !m.docs
-				m.layout()
-				m.body.GotoTop()
+			m.toggle(tabDocs)
+			return m, nil
+		case "n":
+			if m.next != nil && !m.checking {
+				m.asking = ViewNext
 			}
 			return m, nil
-		case "q", "esc", "ctrl+c":
+		case "r":
+			if m.solved() && !m.checking {
+				m.asking = ViewAgain
+			}
+			return m, nil
+		case "q", "esc":
 			return m, tea.Quit
 		case "c":
 			if m.checking || m.task == nil {
@@ -191,15 +272,49 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m model) solved() bool {
+	return m.task != nil && m.attempt != nil && m.attempt.FinishedAt != nil
+}
+
 // canShowSolution is true after the first check.
 func (m model) canShowSolution() bool {
 	return m.task != nil && m.attempt != nil && m.attempt.CheckedAt != nil && !m.checking
 }
 
-func (m *model) showSolution(show bool) {
-	m.solution, m.docs = show, false
+// choose opens a tab. The solution of a task that is not solved asks first.
+func (m *model) choose(tab int) {
+	switch {
+	case m.task == nil || tab == m.tab:
+	case tab == tabSolution && m.canShowSolution() && !m.solved() && !m.revealed:
+		m.asking = askSolution
+	default:
+		m.show(tab)
+	}
+}
+
+// toggle opens a tab, or goes back to the task from it.
+func (m *model) toggle(tab int) {
+	if m.tab == tab {
+		tab = tabTask
+	}
+	m.choose(tab)
+}
+
+// turn opens the tab at one side. It goes past the solution while that is not
+// open, so it never asks a question.
+func (m *model) turn(step int) {
+	to := (m.tab + step + tabs) % tabs
+	if to == tabSolution && !m.solved() && !m.revealed {
+		to += step
+	}
+	m.choose(to)
+}
+
+func (m *model) show(tab int) {
+	m.offsets[m.tab] = m.body.YOffset()
+	m.tab = tab
 	m.layout()
-	m.body.GotoTop()
+	m.body.SetYOffset(m.offsets[tab])
 }
 
 func (m *model) layout() {
@@ -207,7 +322,7 @@ func (m *model) layout() {
 		return
 	}
 	m.body.SetWidth(m.width)
-	m.body.SetHeight(max(1, m.height-headerLines-3))
+	m.body.SetHeight(max(1, m.height-headerLines-5))
 	offset := m.body.YOffset()
 	m.body.SetContent(m.content())
 	m.body.SetYOffset(offset)
@@ -220,20 +335,65 @@ func (m model) content() string {
 	case m.task == nil:
 		return "  No task in progress. Start one with: seatrials start <task>"
 	}
-	if m.docs {
+	switch m.tab {
+	case tabChecks:
+		return m.checks()
+	case tabSolution:
+		if !m.canShowSolution() {
+			return "  The solution opens after your first check. Press " + cyan.Render("c") + " to check your work."
+		}
+		return Markdown(m.task.Explanation, m.style, m.width)
+	case tabDocs:
 		return Docs(m.task.Exam, m.width)
 	}
-	if m.solution {
-		return Markdown(m.task.Explanation, m.style, m.width)
-	}
+	return Statement(m.task, m.style, m.width)
+}
+
+// checks renders the results, and what comes next when the task is solved.
+func (m model) checks() string {
 	out := ""
 	if m.checkErr != nil {
 		out = box(m.width).Render(red.Bold(true).Render("The check did not run")+"\n"+m.checkErr.Error()) + "\n\n"
 	}
-	if m.attempt.CheckedAt != nil {
-		out = Results(m.attempt, m.width) + "\n  " + faint.Render(strings.Repeat("─", max(0, min(m.width, maxWidth)-4))) + "\n\n"
+	if m.attempt.CheckedAt == nil {
+		if out != "" {
+			return out
+		}
+		return "  You have not checked your work yet. Press " + cyan.Render("c") + " to do it, as many times as you want."
 	}
-	return out + Statement(m.task, m.style, m.width)
+	out += results(m.attempt, m.width, "Press 3 to compare your work with the solution.")
+	if m.next != nil {
+		out += "\n  " + bold.Render("Next") + "  " + m.next.Title + faint.Render(fmt.Sprintf(" · %d minutes · press ", m.next.Minutes)) + cyan.Render("n") + "\n"
+	}
+	return out
+}
+
+// tabBar renders the names of the tabs, with the open one marked.
+func (m model) tabBar() string {
+	names := [tabs]string{"1 Task", "2 Checks", "3 Solution", "4 Docs"}
+	style := [tabs]lipgloss.Style{}
+	if m.attempt != nil && m.attempt.CheckedAt != nil {
+		passed := 0
+		for _, r := range m.attempt.Results {
+			if r.Passed {
+				passed++
+			}
+		}
+		names[tabChecks] += fmt.Sprintf(" %d/%d", passed, len(m.attempt.Results))
+		style[tabChecks] = scoreColor(passed, len(m.attempt.Results))
+	}
+	if !m.canShowSolution() {
+		style[tabSolution] = faint
+	}
+	out := " "
+	for i, name := range names {
+		s := style[i]
+		if i == m.tab {
+			s = cyan.Bold(true).Reverse(true)
+		}
+		out += s.Render(" "+name+" ") + "  "
+	}
+	return out
 }
 
 // headerLines is the height of the part above the first line.
@@ -286,27 +446,47 @@ func ago(d time.Duration) string {
 func (m model) View() tea.View {
 	line := faint.Render(strings.Repeat("─", max(0, m.width)))
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
-	help := key("c", "check") + "   "
-	if m.solution {
-		help += key("s", "back to the task") + "   "
-	} else if m.canShowSolution() {
-		help += key("s", "solution") + "   "
+	quit, tabLine := "close", ""
+	if m.back {
+		quit = "back"
 	}
-	switch {
-	case m.docs:
-		help += key("d", "back to the task") + "   "
-	case m.task != nil:
-		help += key("d", "allowed docs") + "   "
+	help := ""
+	if m.task != nil {
+		tabLine = m.tabBar()
+		if m.next != nil {
+			help += key("n", "next task") + "   "
+		}
+		if m.solved() {
+			help += key("r", "do it again") + "   "
+		}
+		if !m.solved() {
+			help += key("c", "check") + "   "
+		}
+		help += key("1-4", "tabs") + "   "
 	}
-	help += key("↑↓", "scroll") + "   " + key("q", "close")
+	if m.width >= 80 {
+		help += key("↑↓", "scroll") + "   "
+	}
+	help += key("q", quit)
 	if !m.body.AtBottom() {
 		help += "   " + yellow.Render("↓ more below")
 	}
-	if m.asking {
-		help = yellow.Render("You have not solved this task. Show the solution?") + "   " +
-			key("y", "yes") + "   " + key("any other key", "no")
+	question := ""
+	switch m.asking {
+	case askSolution:
+		question = "You have not solved this task. Show the solution?"
+	case ViewNext:
+		if m.next != nil {
+			question = "Start " + m.next.ID + "? It replaces the lab of this task."
+		}
+	case ViewAgain:
+		question = "Do this task again, on a clean lab?"
 	}
-	v := tea.NewView(m.header() + "\n" + line + "\n" + m.body.View() + "\n" + line + "\n" +
+	if question != "" {
+		// The keys come first: the question can be wider than the terminal.
+		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
+	}
+	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + m.body.View() + "\n" + line + "\n" +
 		lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
