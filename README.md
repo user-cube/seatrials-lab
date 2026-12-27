@@ -33,6 +33,8 @@ It opens a menu: continue what you were doing, choose an exam, take a mock exam 
 
 ## Do a task
 
+![A task from start to end: choose it, open a shell in the broken node, repair it and check the work](docs/images/tour.gif)
+
 1. Choose a task, and press Enter to start it. The first time takes about 5 minutes, and then about 2.
 
    ```bash
