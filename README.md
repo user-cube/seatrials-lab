@@ -51,7 +51,7 @@ The other exams work the same way, and are experimental: `seatrials ckad`, `cks`
 
 ## Take a mock exam
 
-Ten tasks, one clock, and no help until the end:
+Ten tasks, one clock, and no help until the end. Then you see your score, and the checks and the solution of each task:
 
 ```bash
 seatrials cka --exam

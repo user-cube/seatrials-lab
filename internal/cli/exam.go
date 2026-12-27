@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -77,7 +79,7 @@ func runExam(cmd *cobra.Command) error {
 		}
 		e := st.Exam
 		if !e.Running() {
-			return printExam(l, e)
+			return printExam(cmd, l, e)
 		}
 		here := e.Place(st.Task)
 		switch {
@@ -105,9 +107,22 @@ func runExam(cmd *cobra.Command) error {
 	}
 }
 
+// shellFor is the command of a shell that closes when the time of the exam is
+// up, also with a program open in it. The view can not do it, because it stands
+// still while the shell is open.
+func shellFor(left time.Duration) []string {
+	seconds := max(1, int(left.Seconds()))
+	return []string{"timeout", "--foreground", "-s", "HUP", "-k", "5", strconv.Itoa(seconds), "bash", "--login"}
+}
+
 // showExam opens the view of the current task, and saves what the user chose.
 func showExam(cmd *cobra.Command, l *lab.Lab, st *state.State) (closed bool, err error) {
-	action, to, err := tui.ExamTask(cmd.Context(), l.Store, l.Tasks, st)
+	action, to, err := tui.ExamTask(cmd.Context(), tui.ExamOptions{
+		Store: l.Store, Tasks: l.Tasks, Nodes: lab.Nodes,
+		Shell: func(ctx context.Context, node string, left time.Duration) (*exec.Cmd, error) {
+			return shellIn(ctx, l, node, shellFor(left)...)
+		},
+	}, st)
 	if err != nil {
 		return true, err
 	}
@@ -143,7 +158,7 @@ func changeExam(cmd *cobra.Command, title string, work func(*lab.Lab, context.Co
 	})(cmd, nil)
 }
 
-func printExam(l *lab.Lab, e *state.Exam) error {
+func printExam(cmd *cobra.Command, l *lab.Lab, e *state.Exam) error {
 	if e == nil {
 		return errors.New("there is no mock exam in progress")
 	}
@@ -151,6 +166,12 @@ func printExam(l *lab.Lab, e *state.Exam) error {
 	if err != nil {
 		return err
 	}
+	if interactive() {
+		if err := tui.ExamResults(cmd.Context(), e, some); err != nil {
+			return err
+		}
+	}
+	// The report also stays in the terminal after the screen closes.
 	printStyled(tui.ExamReport(e, some, width()), "\n")
 	return nil
 }

@@ -115,6 +115,25 @@ type (
 	closedMsg struct{ err error }
 )
 
+// shellNote says why a shell did not open. A shell ends with the exit code of
+// its last command, so that is no error.
+func shellNote(err error) string {
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) {
+		return ""
+	}
+	return err.Error()
+}
+
+// nodeQuestion asks for the node of the shell.
+func nodeQuestion(nodes []string) string {
+	out := yellow.Render("Open a shell in:") + "   "
+	for i, node := range nodes {
+		out += cyan.Render(fmt.Sprint(i+1)) + faint.Render(" "+node) + "   "
+	}
+	return out + faint.Render("Leave it with exit.")
+}
+
 // View shows the current task until the user closes it. It reads the state
 // again every second, so it follows a check from another terminal. The user can
 // also run the check here. The result is ViewNext with a task, ViewAgain, or
@@ -243,11 +262,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg { return closedMsg{err} })
 	case closedMsg:
-		// A shell ends with the exit code of its last command, so that is no error.
-		var exit *exec.ExitError
-		if msg.err != nil && !errors.As(msg.err, &exit) {
-			m.note = msg.err.Error()
-		}
+		m.note = shellNote(msg.err)
 		m.now = time.Now()
 		m.load()
 		m.layout()
@@ -630,11 +645,7 @@ func (m model) View() tea.View {
 		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
 	}
 	if m.asking == askNode {
-		help = yellow.Render("Open a shell in:") + "   "
-		for i, node := range m.nodes {
-			help += key(fmt.Sprint(i+1), node) + "   "
-		}
-		help += faint.Render("Leave it with exit.")
+		help = nodeQuestion(m.nodes)
 	}
 	if m.note != "" {
 		help = yellow.Render(m.note)

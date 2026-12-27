@@ -233,19 +233,7 @@ func Results(a *state.Attempt, width int) string {
 // results renders each check. The hint shows when the task is solved.
 func results(a *state.Attempt, width int, hint string) string {
 	var b strings.Builder
-	passed := 0
-	for _, r := range a.Results {
-		if r.Passed {
-			passed++
-			fmt.Fprintf(&b, "%s %s  %s\n", green.Render("✓"), r.Name, faint.Render(fmt.Sprintf("%d/%d", r.Points, r.Points)))
-			continue
-		}
-		fmt.Fprintf(&b, "%s %s  %s\n", red.Render("✗"), bold.Render(r.Name), faint.Render(fmt.Sprintf("0/%d", r.Points)))
-		fmt.Fprintf(&b, "  %s %s\n", faint.Render("expected"), green.Render(r.Expected))
-		if r.Found != "" {
-			fmt.Fprintf(&b, "  %s    %s\n", faint.Render("found"), red.Render(r.Found))
-		}
-	}
+	passed := writeChecks(&b, a.Results)
 	if passed == len(a.Results) {
 		took := ""
 		if a.FinishedAt != nil {
@@ -258,6 +246,24 @@ func results(a *state.Attempt, width int, hint string) string {
 			faint.Render("Some changes need up to 1 minute to show."))
 	}
 	return box(width).Render(b.String()) + "\n"
+}
+
+// writeChecks renders each check, and returns how many passed.
+func writeChecks(b *strings.Builder, all []state.Result) int {
+	passed := 0
+	for _, r := range all {
+		if r.Passed {
+			passed++
+			fmt.Fprintf(b, "%s %s  %s\n", green.Render("✓"), r.Name, faint.Render(fmt.Sprintf("%d/%d", r.Points, r.Points)))
+			continue
+		}
+		fmt.Fprintf(b, "%s %s  %s\n", red.Render("✗"), bold.Render(r.Name), faint.Render(fmt.Sprintf("0/%d", r.Points)))
+		fmt.Fprintf(b, "  %s %s\n", faint.Render("expected"), green.Render(r.Expected))
+		if r.Found != "" {
+			fmt.Fprintf(b, "  %s    %s\n", faint.Render("found"), red.Render(r.Found))
+		}
+	}
+	return passed
 }
 
 // Report renders the full result of a check.

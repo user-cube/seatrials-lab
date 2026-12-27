@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -59,7 +61,7 @@ func press(m examModel, keys ...rune) (examModel, bool) {
 	quit := false
 	for _, r := range keys {
 		msg := tea.KeyPressMsg{Code: r, Text: string(r)}
-		if r == tea.KeyEnter {
+		if !unicode.IsPrint(r) {
 			msg.Text = ""
 		}
 		next, cmd := m.Update(msg)
@@ -110,10 +112,10 @@ func TestExamTask(t *testing.T) {
 	// The sites that the exam can open take the place of the task or the list.
 	for _, width := range []int{40, 80, 160} {
 		docs, quit := press(open(width), 'l', 'd')
-		if quit || docs.listing {
+		if quit || docs.tab == examAll {
 			t.Error("d does not open the sites from the list")
 		}
-		has(t, docs, "https://helm.sh/docs/", "d back to the task")
+		has(t, docs, "https://helm.sh/docs/", "1 back to the task")
 		for _, key := range []rune{'d', 'q', tea.KeyEnter} {
 			back, quit := press(docs, key)
 			if quit {
@@ -135,24 +137,24 @@ func TestExamTask(t *testing.T) {
 	if to, quit := press(list, tea.KeyEnter); !quit || to.action != ExamGo || to.to != 0 {
 		t.Errorf("enter gives %d to %d", to.action, to.to)
 	}
-	if back, quit := press(list, 'j', tea.KeyEnter); quit || back.listing {
+	if back, quit := press(list, 'j', tea.KeyEnter); quit || back.tab == examAll {
 		t.Error("the current task does not open")
 	}
-	if back, quit := press(list, 'q'); quit || back.listing {
+	if back, quit := press(list, 'q'); quit || back.tab == examAll {
 		t.Error("q in the list closes the exam")
 	}
 	if next, quit := press(open(80), 'n'); !quit || next.action != ExamGo || next.to != 2 {
 		t.Errorf("n gives %d to %d", next.action, next.to)
 	}
 
-	has(t, open(120), "p previous task", "n next task", "l all tasks")
+	has(t, open(120), "p previous task", "n next task", "1-3 tabs")
 	if back, quit := press(open(80), 'p'); !quit || back.action != ExamGo || back.to != 0 {
 		t.Errorf("p gives %d to %d", back.action, back.to)
 	}
 	for _, waiting := range []bool{false, true} {
 		narrow := open(80)
 		narrow.exam.Waiting = waiting
-		has(t, narrow, "p prev", "n next", "l tasks", "m mark", "e end", "q close")
+		has(t, narrow, "p prev", "n next", "m mark", "1-3 tabs", "e end", "q close")
 	}
 	first := open(120)
 	first.exam.At = 0
@@ -188,7 +190,7 @@ func TestExamTask(t *testing.T) {
 	if err := m.store.Save(st); err != nil {
 		t.Fatal(err)
 	}
-	if all, quit := press(open(80), 'n'); quit || !all.listing {
+	if all, quit := press(open(80), 'n'); quit || all.tab != examAll {
 		t.Error("n does not open the list when every task has been open")
 	}
 	if err := m.store.Save(&state.State{Task: st.Task}); err != nil {
@@ -205,7 +207,7 @@ func TestExamOneWay(t *testing.T) {
 		t.Error("a task that has not started can be handed in")
 	}
 	m, _ := press(open(80), tea.KeyEnter)
-	if list, quit := press(m, 'l', 'k', tea.KeyEnter); quit || list.listing {
+	if list, quit := press(m, 'l', 'k', tea.KeyEnter); quit || list.tab == examAll {
 		t.Error("the list goes back to a task")
 	}
 	if _, quit := press(m, 'p'); quit {
@@ -224,7 +226,73 @@ func TestExamOneWay(t *testing.T) {
 	}
 }
 
-func TestExamReport(t *testing.T) {
+func TestExamTabs(t *testing.T) {
+	open, _ := examTest(t, false)
+	m := open(80)
+	has(t, m, "1 Task", "2 All tasks", "3 Docs")
+	for _, step := range []struct {
+		key  rune
+		want string
+	}{{'2', "not open yet"}, {'3', "https://helm.sh/docs/"}, {'1', "Task 2 is ready."}, {tea.KeyRight, "not open yet"}, {tea.KeyLeft, "Task 2 is ready."}} {
+		m, _ = press(m, step.key)
+		has(t, m, step.want)
+	}
+	// A wide terminal has the list next to the task, and only once.
+	wide := open(150)
+	has(t, wide, "Task 2 is ready.", "open for 05:00")
+	wide, _ = press(wide, '2')
+	has(t, wide, "open for 05:00", "Storage")
+	if n := strings.Count(ansi.Strip(wide.View().Content), "open for 05:00"); n != 1 {
+		t.Errorf("the list shows %d times", n)
+	}
+}
+
+func TestExamShell(t *testing.T) {
+	open, saved := examTest(t, false)
+	asked, left := "", time.Duration(0)
+	start := func() examModel {
+		m := open(80)
+		m.nodes = []string{"lab-cp", "lab-w1"}
+		m.shell = func(node string, d time.Duration) (*exec.Cmd, error) {
+			asked, left = node, d
+			return exec.Command("true"), nil
+		}
+		return m
+	}
+	// A shell while the clock stands still is time for free.
+	m, _ := press(start(), 'o')
+	if m.choosing {
+		t.Error("a shell opens before the clock starts")
+	}
+	has(t, m, "after you start the clock")
+	m, _ = press(m, tea.KeyEnter, 'o')
+	has(t, m, "1 lab-cp   2 lab-w1")
+	if no, _ := press(m, 'x'); no.choosing || no.tab != examTask {
+		t.Error("another key does not close the question")
+	}
+	next, cmd := m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
+	if cmd == nil || next.(examModel).tab != examTask {
+		t.Fatal("2 does not open a shell")
+	}
+	if msg, ok := cmd().(shellMsg); !ok || msg.cmd == nil || asked != "lab-w1" || left > 15*time.Minute || left < 14*time.Minute {
+		t.Errorf("it opens %q for %s", asked, left)
+	}
+	if next, cmd = next.Update(closedMsg{}); quits(cmd) {
+		t.Error("the view closes after the shell")
+	}
+
+	// The time ends while the shell is open.
+	st := saved()
+	st.Task.StartedAt = time.Now().Add(-16 * time.Minute)
+	if err := m.store.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if end, cmd := next.Update(closedMsg{}); !quits(cmd) || end.(examModel).action != ExamTimeUp {
+		t.Error("the exam goes on after the time ended in a shell")
+	}
+}
+
+func finishedExam() (*state.Exam, []*task.Task) {
 	x := &task.Exam{ID: "cka", Name: "CKA", Domains: map[string]int{"Storage": 40, "Networking": 60}}
 	tasks := []*task.Task{
 		{ID: "disk", Title: "A disk", Domain: "Storage", Minutes: 5, Exam: x},
@@ -238,6 +306,11 @@ func TestExamReport(t *testing.T) {
 		{ID: "disk", Weight: 40, Started: true, Seconds: 30, Results: []state.Result{{Name: "All", Points: 3, Passed: true}}},
 		{ID: "dns", Weight: 30},
 	}}
+	return e, tasks
+}
+
+func TestExamReport(t *testing.T) {
+	e, tasks := finishedExam()
 	s := ansi.Strip(ExamReport(e, tasks, 80))
 	for _, want := range []string{"NOT PASSED", "55%", "66% to pass", "02:00 of 25:00", "Storage 100%", "Networking 25%",
 		"✓ disk  3 of 3 points", "◐ net  1 of 2 points", "✗ dns  not opened", "✗ Bad", "found    no", "seatrials solution <task>"} {
@@ -254,4 +327,77 @@ func TestExamReport(t *testing.T) {
 	if s := ansi.Strip(ExamReport(e, tasks, 80)); strings.Contains(s, "NOT PASSED") || !strings.Contains(s, "PASSED") {
 		t.Errorf("not passed:\n%s", s)
 	}
+}
+
+func TestExamResults(t *testing.T) {
+	e, tasks := finishedExam()
+	tasks[0].Explanation, tasks[2].Statement, tasks[2].Explanation = "Fix the disk.", "Join the net.", "Fix the net."
+	open := func(width, height int) resultsModel {
+		m := newResults(e, tasks)
+		m.style = "notty"
+		next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		return next.(resultsModel)
+	}
+	press := func(m resultsModel, keys ...rune) (resultsModel, bool) {
+		quit := false
+		for _, r := range keys {
+			msg := tea.KeyPressMsg{Code: r, Text: string(r)}
+			if !unicode.IsPrint(r) {
+				msg.Text = ""
+			}
+			next, cmd := m.Update(msg)
+			m, quit = next.(resultsModel), quits(cmd)
+		}
+		return m, quit
+	}
+	shows := func(m resultsModel, wants ...string) {
+		t.Helper()
+		s := ansi.Strip(m.View().Content)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%q is missing in:\n%s", want, s)
+			}
+		}
+		if n := lipgloss.Height(s); n != m.height {
+			t.Errorf("the view has %d lines, the terminal has %d:\n%s", n, m.height, s)
+		}
+		for _, line := range strings.Split(s, "\n") {
+			if lipgloss.Width(line) > m.width {
+				t.Errorf("the line is wider than the terminal: %q", line)
+			}
+		}
+	}
+	for _, width := range []int{40, 80, 160} {
+		m := open(width, 24)
+		shows(m, "NOT PASSED", "55%", "Storage 100%", "Networking 25%", "disk", "net", "dns")
+		if strings.Contains(m.View().Content, "unused") {
+			t.Error("a task that is not in the exam shows")
+		}
+	}
+	// A wide terminal shows the checks of the selected task.
+	wide, _ := press(open(160, 24), 'j')
+	shows(wide, "✗ Bad", "found    no", "✓ Good")
+
+	m, _ := press(open(80, 24), 'j', tea.KeyEnter)
+	shows(m, "net", "1 of 2 points", "Task 2 of 3", "✗ Bad", "seatrials start net")
+	m, _ = press(m, '2')
+	shows(m, "Join the net.")
+	m, _ = press(m, '3')
+	shows(m, "Fix the net.")
+	m, _ = press(m, 'n')
+	shows(m, "Task 3 of 3", "You did not open this task.")
+	if m, _ = press(m, 'n'); m.selected != 2 {
+		t.Error("n goes past the last task")
+	}
+	m, quit := press(m, 'q')
+	if quit || m.open {
+		t.Error("q does not go back to the results")
+	}
+	shows(m, "NOT PASSED")
+	if _, quit = press(m, 'q'); !quit {
+		t.Error("q does not close the results")
+	}
+	// The selected task shows in a small terminal.
+	small, _ := press(open(60, 9), 'G')
+	shows(small, "dns")
 }

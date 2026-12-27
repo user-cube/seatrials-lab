@@ -145,16 +145,7 @@ func showView(cmd *cobra.Command, l *lab.Lab, back bool) error {
 			return tui.Next(some, st)
 		},
 		Nodes: lab.Nodes,
-		Shell: func(ctx context.Context, node string) (*exec.Cmd, error) {
-			statuses, err := l.Lima.Statuses(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if statuses[node] != lab.Running {
-				return nil, fmt.Errorf("%s does not run. Start the lab with: seatrials up", node)
-			}
-			return l.Lima.ShellCommand(node), nil
-		},
+		Shell: func(ctx context.Context, node string) (*exec.Cmd, error) { return shellIn(ctx, l, node) },
 		Check: func(ctx context.Context, r progress.Reporter) error {
 			unlock, err := l.Store.Lock()
 			if err != nil {
@@ -887,4 +878,16 @@ func width() int {
 		return w
 	}
 	return 80
+}
+
+// shellIn is the command that opens a shell in a node, or runs a command in it.
+func shellIn(ctx context.Context, l *lab.Lab, node string, command ...string) (*exec.Cmd, error) {
+	statuses, err := l.Lima.Statuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if statuses[node] != lab.Running {
+		return nil, fmt.Errorf("%s does not run. Start the lab with: seatrials up", node)
+	}
+	return l.Lima.ShellCommand(node, command...), nil
 }

@@ -22,7 +22,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
 - A task has four tabs: the text, the checks, the solution and the sites that you can open. Press their number, or Tab. The solution opens after your first check, one step at a time: Enter shows the next step, and `a` shows all of them. When the task is solved, all of it shows.
-- In a terminal with 143 columns or more, the checks show next to the task and the solution. In a smaller one, they have their own tab.
+- In a terminal with 143 columns or more, the checks show next to the task and the solution. In a smaller one, they have their own tab. In a mock exam, it is the list of the tasks.
 - `o` in a task opens a shell in one of its nodes, in the same window. `exit` goes back to the task. The clock keeps running.
 - You can check a task as many times as you want. You get points for each part that is right.
 - Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
@@ -41,11 +41,13 @@ In the real exam, the browser opens only a few sites. Press `4` in a task to see
 |---|---|
 | Enter | Start the clock, when a task is ready |
 | `n`, `p` | Go to the next task, or to the previous one |
-| `l` | Show all the tasks, to go to any of them |
+| `1`, `2`, `3` | Show the task, all the tasks to go to any of them, or the sites that the real exam can open |
+| `o` | Open a shell in one of the nodes. `exit` goes back to the task |
 | `m` | Mark a task for later |
-| `d` | Show the sites that the real exam can open |
-| `e` | End the exam, and see your score and the checks that failed |
+| `e` | End the exam, and see your results |
 
+- The results show each task with its checks, its text and its solution. When you close them, a summary stays in the terminal.
+- A shell that you open with `o` closes when the time is up, so save your files before that.
 - The clock stops while the tool changes to another task, for 1 to 3 minutes.
 - If you close the view, the same command continues the exam. The clock of a task that you started keeps running.
 - The tool keeps the VMs of a task that you leave, up to 9 GB for each task, and deletes them at the end. With `--one-way` it keeps none, and you can not go back.
