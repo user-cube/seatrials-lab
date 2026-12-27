@@ -10,8 +10,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/tasks"
 )
 
 func TestViewFollowsTheStateFile(t *testing.T) {
@@ -223,7 +225,7 @@ func TestSolutionInsideTheView(t *testing.T) {
 	send(doneMsg{})
 	s = press('s')
 	expect("unsolved, asking", s, false)
-	if !strings.Contains(s, "Show the solution?") {
+	if !strings.Contains(s, "Show the first step?") {
 		t.Errorf("no question:\n%s", s)
 	}
 	expect("answer no", press('n'), false)
@@ -340,6 +342,88 @@ func TestTabsAndTheNextTask(t *testing.T) {
 	st.Best["c"] = state.Best{Points: 5, Total: 5}
 	if next := Next(all, st); next != nil {
 		t.Errorf("every task is solved, and the next one is %s", next.ID)
+	}
+}
+
+func TestSolutionStepByStep(t *testing.T) {
+	text := "# Title\n\nThe reason.\n\nRun every command on lab-cp.\n\n## 1. Look\n\n```bash\n## 9. not a title\n```\n\n## 2. Repair\n\nTwo.\n\n## 3. Confirm\n\nThree.\n\n## Read more\n\nLinks.\n"
+	parts := solutionSteps(text)
+	if len(parts) != 3 || strings.Join(parts, "") != text || !strings.HasPrefix(parts[1], "## 2.") || !strings.Contains(parts[2], "Links.") {
+		t.Fatalf("got %d parts: %q", len(parts), parts)
+	}
+
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Minutes: 10, Explanation: text, Checks: []task.Check{{Name: "It works", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	attempt.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	var m model
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	open := func() string {
+		m = model{store: store, style: "notty", now: time.Now(), check: func() {},
+			find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
+		m.load()
+		send(tea.WindowSizeMsg{Width: 100, Height: 40})
+		press('3')
+		return press('y')
+	}
+	shows := func(step, s string, steps int, note string) {
+		t.Helper()
+		for i, title := range []string{"1. Look", "2. Repair", "3. Confirm"} {
+			if got := strings.Contains(s, title); got != (i < steps) {
+				t.Errorf("%s: %q on the screen is %v, want %d steps:\n%s", step, title, got, steps, s)
+			}
+		}
+		if !strings.Contains(s, "Run every command on lab-cp.") || strings.Contains(s, "The reason.") != (note == "") {
+			t.Errorf("%s: the reason must show only with every step, and the node always:\n%s", step, s)
+		}
+		if note == "" && strings.Contains(s, "next step") || !strings.Contains(s, note) {
+			t.Errorf("%s: want the note %q:\n%s", step, note, s)
+		}
+	}
+	shows("open", open(), 1, "Step 1 of 3.")
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	shows("enter", send(enter), 2, "Step 2 of 3.")
+	press('1')
+	shows("back from the task", press('3'), 2, "Step 2 of 3.")
+	shows("the last one", send(enter), 3, "")
+	shows("after the last one", send(enter), 3, "")
+	open()
+	shows("all", press('a'), 3, "")
+
+	// In a small terminal, the new step is the first thing on the screen.
+	open()
+	send(tea.WindowSizeMsg{Width: 100, Height: 14})
+	if s := send(enter); !strings.Contains(s, "2. Repair") || strings.Contains(s, "1. Look") {
+		t.Errorf("it does not scroll to the new step:\n%s", s)
+	}
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Passed: true}}, time.Now())
+	save()
+	open()
+	send(tea.WindowSizeMsg{Width: 100, Height: 40})
+	shows("a solved task", press('3'), 3, "")
+}
+
+func TestEverySolutionHasSteps(t *testing.T) {
+	all, err := task.Load(tasks.FS, lab.Nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range all {
+		if n := len(solutionSteps(x.Explanation)); n < 2 {
+			t.Errorf("%s: the solution has %d step, so it shows all at once", x.ID, n)
+		}
 	}
 }
 

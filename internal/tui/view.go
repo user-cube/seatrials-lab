@@ -80,6 +80,8 @@ type model struct {
 	// revealed is true after the user asks for the solution of a task that is
 	// not solved, so there is only one question.
 	revealed bool
+	// steps is how many steps of the solution show. A solved task shows all.
+	steps int
 	// next is the task to do after this one. It is nil when it is not solved,
 	// or when it is the last one.
 	next   *task.Task
@@ -163,7 +165,7 @@ func (m *model) load() bool {
 
 // restart goes back to the text of the task, for a new attempt.
 func (m *model) restart() {
-	m.tab, m.offsets, m.asking, m.revealed = tabTask, [tabs]int{}, "", false
+	m.tab, m.offsets, m.asking, m.revealed, m.steps = tabTask, [tabs]int{}, "", false, 1
 }
 
 func sameTime(a, b *time.Time) bool {
@@ -240,6 +242,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "d":
 			m.toggle(tabDocs)
 			return m, nil
+		case "enter", "space":
+			if m.tab == tabSolution && m.stepsLeft() > 0 {
+				m.nextStep()
+				return m, nil
+			}
+		case "a":
+			if m.tab == tabSolution && m.stepsLeft() > 0 {
+				m.steps += m.stepsLeft()
+				m.layout()
+			}
+			return m, nil
 		case "n":
 			if m.next != nil && !m.checking {
 				m.asking = ViewNext
@@ -292,6 +305,32 @@ func (m *model) choose(tab int) {
 	}
 }
 
+// stepsLeft is the number of steps of the solution that do not show yet.
+func (m model) stepsLeft() int {
+	if m.task == nil || m.solved() || !m.canShowSolution() {
+		return 0
+	}
+	return max(0, len(solutionSteps(m.task.Explanation))-m.steps)
+}
+
+// nextStep shows one more step of the solution, and scrolls to its title.
+func (m *model) nextStep() {
+	m.steps++
+	m.layout()
+	m.body.SetYOffset(strings.Count(m.solution(m.steps-1), "\n"))
+}
+
+// solution renders the first steps, without the note about the others. The
+// explanation of the problem shows when every step is open.
+func (m model) solution(steps int) string {
+	parts := solutionSteps(m.task.Explanation)
+	if m.stepsLeft() > 0 {
+		parts[0] = withoutAnswer(parts[0])
+	}
+	parts = parts[:min(len(parts), steps)]
+	return Markdown(strings.Join(parts, ""), m.style, m.width)
+}
+
 // toggle opens a tab, or goes back to the task from it.
 func (m *model) toggle(tab int) {
 	if m.tab == tab {
@@ -342,7 +381,17 @@ func (m model) content() string {
 		if !m.canShowSolution() {
 			return "  The solution opens after your first check. Press " + cyan.Render("c") + " to check your work."
 		}
-		return Markdown(m.task.Explanation, m.style, m.width)
+		steps := m.steps
+		if m.solved() {
+			steps = len(solutionSteps(m.task.Explanation))
+		}
+		out := m.solution(steps)
+		if left := m.stepsLeft(); left > 0 {
+			all := m.steps + left
+			out += "\n  " + yellow.Render(fmt.Sprintf("Step %d of %d.", m.steps, all)) + " Try it, and press " + cyan.Render("enter") +
+				" for the next step, or " + cyan.Render("a") + " for all of them.\n"
+		}
+		return out
 	case tabDocs:
 		return Docs(m.task.Exam, m.width)
 	}
@@ -459,6 +508,9 @@ func (m model) View() tea.View {
 		if m.solved() {
 			help += key("r", "do it again") + "   "
 		}
+		if m.tab == tabSolution && m.stepsLeft() > 0 {
+			help += key("enter", "next step") + "   " + key("a", "all") + "   "
+		}
 		if !m.solved() {
 			help += key("c", "check") + "   "
 		}
@@ -474,7 +526,7 @@ func (m model) View() tea.View {
 	question := ""
 	switch m.asking {
 	case askSolution:
-		question = "You have not solved this task. Show the solution?"
+		question = "This task is not solved yet. Show the first step?"
 	case ViewNext:
 		if m.next != nil {
 			question = "Start " + m.next.ID + "? It replaces the lab of this task."
