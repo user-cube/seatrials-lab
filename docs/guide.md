@@ -18,6 +18,8 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 
 ## Tasks and results
 
+![The list of the CKA tasks on the left, and the details of the selected one on the right](images/list.png)
+
 - In the list of tasks, `/` filters by name, title or domain, and Tab goes to the next domain. A wide terminal also shows the details of the selected task.
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
@@ -36,6 +38,8 @@ In the real exam, the browser opens only a few sites. Press `4` in a task to see
 ## The mock exam
 
 `seatrials cka --exam` draws 10 tasks of up to 15 minutes. Each domain gets as many as its weight in the exam, and the time is the sum of the times of the tasks.
+
+![A task of a mock exam, with the time left and the list of all the tasks](images/exam.png)
 
 | Key | What it does |
 |---|---|

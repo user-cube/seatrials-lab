@@ -29,6 +29,8 @@ seatrials
 
 It opens a menu: continue what you were doing, choose an exam, take a mock exam or start your own lab. Everything in it also has its own command, below.
 
+![The menu, with a task in progress, the exams with the number of tasks solved, the mock exam and the open lab](docs/images/menu.png)
+
 ## Do a task
 
 1. Choose a task, and press Enter to start it. The first time takes about 5 minutes, and then about 2.
@@ -47,6 +49,10 @@ It opens a menu: continue what you were doing, choose an exam, take a mock exam 
 
 3. Press `c` in the first terminal to check your work. Then `3` shows the solution, one step at a time, and `n` starts the next task when this one is solved.
 
+   ![A task after a check: two of three checks passed, and the third one says what it expected and what it found](docs/images/checks.png)
+
+4. When you finish, press `x` to delete the machines. Your best results stay. To stop the machines and keep your work, use `seatrials down`.
+
 The other exams work the same way, and are experimental: `seatrials ckad`, `cks`, `ckne`, `ica`, `cnpe` and `lfcs`.
 
 ## Take a mock exam
@@ -56,6 +62,8 @@ Ten tasks, one clock, and no help until the end. Then you see your score, and th
 ```bash
 seatrials cka --exam
 ```
+
+![The results of a mock exam: 84%, with the points and the time of each task, and the checks of the selected one](docs/images/results.png)
 
 ## Open labs
 
@@ -98,6 +106,7 @@ A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has t
 
 - [The guide](docs/guide.md): how the mock exam works, `kubectl` from your computer, disk space and settings
 - `seatrials status`: your task, the time and the machines that run
+- `seatrials leave`: leave the task or the mock exam, and delete its machines
 - `seatrials --help`: every command, in groups
 - [CONTRIBUTING.md](CONTRIBUTING.md): add a task. It needs no Go code
 
