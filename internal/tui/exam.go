@@ -29,6 +29,8 @@ const (
 	ExamEnd
 	// ExamTimeUp is ExamEnd because there is no time left.
 	ExamTimeUp
+	// ExamLeave ends the exam without a score, and deletes its VMs.
+	ExamLeave
 )
 
 // The tabs of the view of an exam task.
@@ -250,6 +252,9 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "e":
 		m.asking = ExamEnd
+		return m, nil
+	case "x":
+		m.asking = ExamLeave
 		return m, nil
 	case "l":
 		m.toggle(examAll)
@@ -522,7 +527,11 @@ func (m examModel) View() tea.View {
 		if !m.exam.Waiting {
 			keys = append(keys, key("o", "shell"))
 		}
-		keys = append(keys, key("1-3", "tabs"), key("e", label("end the exam", "end")), key("q", "close"))
+		keys = append(keys, key("1-3", "tabs"), key("e", label("end the exam", "end")))
+		if m.width >= 116 {
+			keys = append(keys, key("x", "leave"))
+		}
+		keys = append(keys, key("q", "close"))
 	}
 	help := strings.Join(keys, "   ")
 	if !m.body.AtBottom() {
@@ -532,6 +541,8 @@ func (m examModel) View() tea.View {
 	switch m.asking {
 	case ExamGo:
 		question = "Hand in this task? You can not come back to it."
+	case ExamLeave:
+		question = "Leave the exam without a score, and delete its machines?"
 	case ExamEnd:
 		question = "End the exam now?"
 		if closed := count - started; closed > 0 {

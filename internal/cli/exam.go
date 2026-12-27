@@ -126,6 +126,9 @@ func showExam(cmd *cobra.Command, l *lab.Lab, st *state.State) (closed bool, err
 	if err != nil {
 		return true, err
 	}
+	if action == tui.ExamLeave {
+		return true, leave(cmd, true)
+	}
 	unlock, err := l.Store.Lock()
 	if err != nil {
 		return true, err

@@ -23,6 +23,7 @@ const (
 	HomeMock         = "mock"
 	HomeOpen         = "open"
 	HomeBreak        = "break"
+	HomeLeave        = "leave"
 
 	// homeMocks opens the list of the exams inside the home screen.
 	homeMocks = "mocks"
@@ -140,6 +141,9 @@ func (m homeModel) rows() []homeRow {
 			note = "something is broken: find it and repair it"
 		}
 		rows = append(rows, homeRow{Choice{HomeBreak, ""}, "Surprise fault", note})
+	}
+	if m.st.Lab != "" || m.st.Exam.Running() {
+		rows = append(rows, homeRow{Choice{HomeLeave, ""}, "Leave the lab", "delete the machines of your task, and keep your results"})
 	}
 	return rows
 }

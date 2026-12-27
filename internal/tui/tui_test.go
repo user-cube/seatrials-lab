@@ -459,6 +459,16 @@ func TestShellInsideTheView(t *testing.T) {
 	}
 	has(press('1'), "o shell")
 
+	// Only a yes leaves the task.
+	has(press('x'), "Leave this task and delete its machines?")
+	if press('q'); cmd != nil || m.asking != "" {
+		t.Error("q is not a no")
+	}
+	press('x')
+	if press('y'); !quits(cmd) || m.action != ViewLeave {
+		t.Errorf("y gives %q", m.action)
+	}
+
 	fail = nil
 	press('o')
 	press('1')

@@ -45,6 +45,7 @@ In the real exam, the browser opens only a few sites. Press `4` in a task to see
 | `o` | Open a shell in one of the nodes. `exit` goes back to the task |
 | `m` | Mark a task for later |
 | `e` | End the exam, and see your results |
+| `x` | Leave the exam without a score, and delete its VMs |
 
 - The results show each task with its checks, its text and its solution. When you close them, a summary stays in the terminal.
 - A shell that you open with `o` closes when the time is up, so save your files before that.
@@ -150,6 +151,7 @@ eval "$(seatrials env)"
 |---|---|
 | `seatrials status` | Show your task, the time, the VMs that run and the memory that they can use |
 | `seatrials down` | Stop the VMs and keep your work. `seatrials up` starts the lab of the tasks again, and `seatrials open` the open lab |
+| `seatrials leave` | Leave your task or mock exam, and delete its VMs. The open lab stays, and the next task still starts fast. In a task, `x` does the same |
 | `seatrials reset` | Replace the lab of the tasks with a clean one |
 | `seatrials delete` | Delete every VM of the tool, also the open lab and its copies. Your best results stay |
 

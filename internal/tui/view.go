@@ -33,10 +33,12 @@ const (
 	tabs
 )
 
-// What the user can ask for in the view of a solved task.
+// What the user can ask for in the view, mostly of a solved task.
 const (
 	ViewNext  = "next"
 	ViewAgain = "again"
+	// ViewLeave is also for a task that is not solved.
+	ViewLeave = "leave"
 )
 
 // ViewOptions is what the view needs from the commands.
@@ -86,7 +88,7 @@ type model struct {
 	// offsets is how far down the user was in each tab.
 	offsets [tabs]int
 	// asking is the question on the screen, if there is one: ViewNext,
-	// ViewAgain, askSolution or askNode.
+	// ViewAgain, ViewLeave, askSolution or askNode.
 	asking string
 	// revealed is true after the user asks for the solution of a task that is
 	// not solved, so there is only one question.
@@ -136,8 +138,8 @@ func nodeQuestion(nodes []string) string {
 
 // View shows the current task until the user closes it. It reads the state
 // again every second, so it follows a check from another terminal. The user can
-// also run the check here. The result is ViewNext with a task, ViewAgain, or
-// empty.
+// also run the check here. The result is ViewNext with a task, ViewAgain,
+// ViewLeave, or empty.
 func View(ctx context.Context, o ViewOptions) (action string, next *task.Task, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -338,6 +340,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			if m.solved() && !m.checking {
 				m.asking = ViewAgain
+			}
+			return m, nil
+		case "x":
+			if m.task != nil && !m.checking {
+				m.asking = ViewLeave
 			}
 			return m, nil
 		case "q", "esc":
@@ -621,6 +628,9 @@ func (m model) View() tea.View {
 			help += key("c", "check") + "   " + key("o", "shell") + "   "
 		}
 		help += key("1-4", "tabs") + "   "
+		if m.tab != tabSolution || m.stepsLeft() == 0 {
+			help += key("x", "leave") + "   "
+		}
 	}
 	if m.width >= 100 {
 		help += key("↑↓", "scroll") + "   "
@@ -639,6 +649,8 @@ func (m model) View() tea.View {
 		}
 	case ViewAgain:
 		question = "Do this task again, on a clean lab?"
+	case ViewLeave:
+		question = "Leave this task and delete its machines?"
 	}
 	if question != "" {
 		// The keys come first: the question can be wider than the terminal.

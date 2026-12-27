@@ -177,6 +177,14 @@ func TestExamTask(t *testing.T) {
 	if yes, quit := press(asked, 'y'); !quit || yes.action != ExamEnd {
 		t.Errorf("y gives %d", yes.action)
 	}
+	left, quit := press(open(120), 'x')
+	if quit {
+		t.Error("x does not ask")
+	}
+	has(t, left, "without a score")
+	if yes, quit := press(left, 'y'); !quit || yes.action != ExamLeave {
+		t.Errorf("y gives %d", yes.action)
+	}
 	if closed, quit := press(open(80), 'q'); !quit || closed.action != ExamClose {
 		t.Error("q does not close")
 	}

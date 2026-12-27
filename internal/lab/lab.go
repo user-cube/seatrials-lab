@@ -774,6 +774,34 @@ func (l *Lab) Down(ctx context.Context) error {
 	return l.done()
 }
 
+// Leave forgets the current task or mock exam, and deletes its VMs. The saved
+// cluster stays, so the next task starts fast, and so does the open lab.
+func (l *Lab) Leave(ctx context.Context) error {
+	step := stepDelete
+	step.Title = "Delete the VMs of the lab"
+	if err := l.plan(step); err != nil {
+		return err
+	}
+	l.begin(step.ID)
+	if err := l.leaveExam(ctx); err != nil {
+		return err
+	}
+	if err := l.clear(ctx); err != nil {
+		return err
+	}
+	// The kubeconfig of the host can be the one of the open lab.
+	statuses, err := l.Lima.Statuses(ctx)
+	if err != nil {
+		return err
+	}
+	if statuses[openFirst] != Running {
+		if err := os.Remove(l.Kubeconfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return l.done()
+}
+
 // Delete removes every VM of the tool, base VMs included. The best results stay.
 func (l *Lab) Delete(ctx context.Context) error {
 	statuses, err := l.Lima.Statuses(ctx)
