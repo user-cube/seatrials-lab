@@ -144,6 +144,8 @@ func showView(cmd *cobra.Command, l *lab.Lab, back bool) error {
 			}
 			return tui.Next(some, st)
 		},
+		Nodes: lab.Nodes,
+		Shell: func(ctx context.Context, node string) (*exec.Cmd, error) { return shellIn(ctx, l, node) },
 		Check: func(ctx context.Context, r progress.Reporter) error {
 			unlock, err := l.Store.Lock()
 			if err != nil {
@@ -159,6 +161,9 @@ func showView(cmd *cobra.Command, l *lab.Lab, back bool) error {
 	})
 	if err != nil || action == "" {
 		return err
+	}
+	if action == tui.ViewLeave {
+		return leave(cmd, true)
 	}
 	if st, err = l.Store.Load(); err != nil || st.Task == nil {
 		return err
@@ -209,7 +214,7 @@ func root() *cobra.Command {
 	group("exams", "Exams, to choose a task or take a mock exam:", exams...)
 	group("tasks", "Tasks:", listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(), resultsCmd())
 	group("open", "Your own lab:", openCmd(), breakCmd())
-	group("machines", "Virtual machines:", statusCmd(), sshCmd(), envCmd(), upCmd(), downCmd(), resetCmd(), deleteCmd())
+	group("machines", "Virtual machines:", statusCmd(), sshCmd(), envCmd(), upCmd(), downCmd(), leaveCmd(), resetCmd(), deleteCmd())
 	cmd.AddCommand(verifyCmd(), exportCmd(), versionCmd())
 	return cmd
 }
@@ -671,10 +676,49 @@ func downCmd() *cobra.Command {
 	}
 }
 
+func leaveCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "leave", Short: "Leave your task or mock exam, and delete its VMs", Args: cobra.NoArgs,
+		Long: "Leave your task or mock exam, and delete its VMs. A mock exam ends without a score.\n\n" +
+			"Your best results and your open lab stay. The saved cluster stays too, so the next task starts fast.",
+		RunE: func(cmd *cobra.Command, _ []string) error { return leave(cmd, yes) },
+	}
+	yesFlag(cmd, &yes)
+	return cmd
+}
+
+// leave asks, and deletes the VMs of the tasks.
+func leave(cmd *cobra.Command, yes bool) error {
+	return withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
+		st, err := l.Store.Load()
+		if err != nil {
+			return err
+		}
+		question := "Delete the machines of the lab?"
+		switch {
+		case st.Exam.Running():
+			question = "This ends your mock exam without a score (" + examLeft(st) + "), and deletes its machines. Continue?"
+		case st.Task != nil && st.Task.FinishedAt == nil:
+			question = fmt.Sprintf("This deletes your work on %q, and its machines. Continue?", st.Task.ID)
+		}
+		if !yes {
+			if err := confirm(question); err != nil {
+				return err
+			}
+		}
+		if err := live(ctx, l, "Leaving the lab", false, l.Leave); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "The machines are gone. Your best results stay.")
+		return nil
+	})(cmd, nil)
+}
+
 func deleteCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
-		Use: "delete", Short: "Delete every VM of this tool", Args: cobra.NoArgs,
+		Use: "delete", Short: "Delete every VM of this tool, also your open lab", Args: cobra.NoArgs,
 		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
 			if !yes {
 				if err := confirm("Delete the lab VMs, your open lab with its saves, and the saved cluster? The next start takes a few minutes."); err != nil {
@@ -876,4 +920,16 @@ func width() int {
 		return w
 	}
 	return 80
+}
+
+// shellIn is the command that opens a shell in a node, or runs a command in it.
+func shellIn(ctx context.Context, l *lab.Lab, node string, command ...string) (*exec.Cmd, error) {
+	statuses, err := l.Lima.Statuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if statuses[node] != lab.Running {
+		return nil, fmt.Errorf("%s does not run. Start the lab with: seatrials up", node)
+	}
+	return l.Lima.ShellCommand(node, command...), nil
 }

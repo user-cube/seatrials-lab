@@ -267,3 +267,41 @@ func TestANewLabReplacesTheVMsWithOldNames(t *testing.T) {
 	x.ok(x.clear(t.Context()))
 	x.vms("base-empty-lab-cp Stopped")
 }
+
+func TestLeaveTheLab(t *testing.T) {
+	x := newExamTest(t, false)
+	x.clean()
+	x.read()
+	x.ok(x.GoTo(1))
+	x.ok(x.LeaveTask(t.Context()))
+	x.clean()
+	// The saved cluster and the open lab are not of the exam.
+	for _, n := range []string{"base-cluster-lab-cp", openFirst} {
+		x.ok(os.MkdirAll(filepath.Join(x.Lima.Home, n), 0o755))
+		x.ok(os.WriteFile(filepath.Join(x.Lima.Home, n, "status"), []byte("Stopped"), 0o644))
+	}
+	st := x.state()
+	st.Best, st.Open = map[string]state.Best{"a": {}}, &state.Open{Masters: 1, Ready: true}
+	x.ok(x.Store.Save(st))
+	x.ok(os.WriteFile(x.Kubeconfig(), nil, 0o600))
+
+	x.ok(x.Leave(t.Context()))
+	x.vms("base-cluster-lab-cp Stopped", openFirst+" Stopped")
+	st = x.state()
+	if st.Exam != nil || st.Task != nil || st.Lab != "" || st.Open == nil || len(st.Best) != 1 {
+		t.Errorf("the state is %+v", st)
+	}
+	if _, err := os.Stat(x.Kubeconfig()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the kubeconfig of the lab stays: %v", err)
+	}
+	// Without a lab, there is nothing to do.
+	x.ok(x.Leave(t.Context()))
+
+	// The kubeconfig is the one of the open lab while that runs.
+	x.ok(os.WriteFile(filepath.Join(x.Lima.Home, openFirst, "status"), []byte("Running"), 0o644))
+	x.ok(os.WriteFile(x.Kubeconfig(), nil, 0o600))
+	x.ok(x.Leave(t.Context()))
+	if _, err := os.Stat(x.Kubeconfig()); err != nil {
+		t.Errorf("the kubeconfig of the open lab is gone: %v", err)
+	}
+}

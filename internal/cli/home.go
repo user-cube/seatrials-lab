@@ -45,6 +45,8 @@ func home(cmd *cobra.Command) error {
 			last, err = true, mockExam(cmd, choice.Exam, mockTasks, false, false)
 		case tui.HomeOpen:
 			last, err = true, runCommand(cmd, openCmd())
+		case tui.HomeLeave:
+			err = leave(cmd, false)
 		case tui.HomeBreak:
 			last, err = true, runCommand(cmd, breakCmd())
 		}

@@ -220,10 +220,17 @@ func (c Client) Script(ctx context.Context, name, script string, env []string, s
 	return stdout.String(), err
 }
 
-// Shell opens an interactive shell in a VM, or runs a command there.
-func (c Client) Shell(name string, command []string) error {
+// ShellCommand is the command that Shell runs, for a caller that controls the
+// terminal.
+func (c Client) ShellCommand(name string, command ...string) *exec.Cmd {
 	cmd := exec.Command("limactl", append([]string{"shell", name}, command...)...)
 	cmd.Env = append(os.Environ(), "LIMA_HOME="+c.Home)
+	return cmd
+}
+
+// Shell opens an interactive shell in a VM, or runs a command there.
+func (c Client) Shell(name string, command []string) error {
+	cmd := c.ShellCommand(name, command...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }

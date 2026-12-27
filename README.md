@@ -43,13 +43,15 @@ It opens a menu: continue what you were doing, choose an exam, take a mock exam 
    seatrials ssh lab-cp
    ```
 
-3. Press `c` in the first terminal to check your work. Then `3` shows the solution, and `n` starts the next task when this one is solved.
+   With only one terminal, press `o` in the task instead. `exit` goes back to it.
+
+3. Press `c` in the first terminal to check your work. Then `3` shows the solution, one step at a time, and `n` starts the next task when this one is solved.
 
 The other exams work the same way, and are experimental: `seatrials ckad`, `cks`, `ckne`, `ica`, `cnpe` and `lfcs`.
 
 ## Take a mock exam
 
-Ten tasks, one clock, and no help until the end:
+Ten tasks, one clock, and no help until the end. Then you see your score, and the checks and the solution of each task:
 
 ```bash
 seatrials cka --exam

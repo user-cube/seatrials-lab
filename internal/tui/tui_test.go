@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -10,8 +11,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
+	"github.com/user-cube/seatrials-lab/tasks"
 )
 
 func TestViewFollowsTheStateFile(t *testing.T) {
@@ -223,7 +226,7 @@ func TestSolutionInsideTheView(t *testing.T) {
 	send(doneMsg{})
 	s = press('s')
 	expect("unsolved, asking", s, false)
-	if !strings.Contains(s, "Show the solution?") {
+	if !strings.Contains(s, "Show the first step?") {
 		t.Errorf("no question:\n%s", s)
 	}
 	expect("answer no", press('n'), false)
@@ -340,6 +343,217 @@ func TestTabsAndTheNextTask(t *testing.T) {
 	st.Best["c"] = state.Best{Points: 5, Total: 5}
 	if next := Next(all, st); next != nil {
 		t.Errorf("every task is solved, and the next one is %s", next.ID)
+	}
+}
+
+func TestSolutionStepByStep(t *testing.T) {
+	text := "# Title\n\nThe reason.\n\nRun every command on lab-cp.\n\n## 1. Look\n\n```bash\n## 9. not a title\n```\n\n## 2. Repair\n\nTwo.\n\n## 3. Confirm\n\nThree.\n\n## Read more\n\nLinks.\n"
+	parts := solutionSteps(text)
+	if len(parts) != 3 || strings.Join(parts, "") != text || !strings.HasPrefix(parts[1], "## 2.") || !strings.Contains(parts[2], "Links.") {
+		t.Fatalf("got %d parts: %q", len(parts), parts)
+	}
+
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Minutes: 10, Explanation: text, Checks: []task.Check{{Name: "It works", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	attempt.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	var m model
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	open := func() string {
+		m = model{store: store, style: "notty", now: time.Now(), check: func() {},
+			find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
+		m.load()
+		send(tea.WindowSizeMsg{Width: 100, Height: 40})
+		press('3')
+		return press('y')
+	}
+	shows := func(step, s string, steps int, note string) {
+		t.Helper()
+		for i, title := range []string{"1. Look", "2. Repair", "3. Confirm"} {
+			if got := strings.Contains(s, title); got != (i < steps) {
+				t.Errorf("%s: %q on the screen is %v, want %d steps:\n%s", step, title, got, steps, s)
+			}
+		}
+		if !strings.Contains(s, "Run every command on lab-cp.") || strings.Contains(s, "The reason.") != (note == "") {
+			t.Errorf("%s: the reason must show only with every step, and the node always:\n%s", step, s)
+		}
+		if note == "" && strings.Contains(s, "next step") || !strings.Contains(s, note) {
+			t.Errorf("%s: want the note %q:\n%s", step, note, s)
+		}
+	}
+	shows("open", open(), 1, "Step 1 of 3.")
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	shows("enter", send(enter), 2, "Step 2 of 3.")
+	press('1')
+	shows("back from the task", press('3'), 2, "Step 2 of 3.")
+	shows("the last one", send(enter), 3, "")
+	shows("after the last one", send(enter), 3, "")
+	open()
+	shows("all", press('a'), 3, "")
+
+	// In a small terminal, the new step is the first thing on the screen.
+	open()
+	send(tea.WindowSizeMsg{Width: 100, Height: 14})
+	if s := send(enter); !strings.Contains(s, "2. Repair") || strings.Contains(s, "1. Look") {
+		t.Errorf("it does not scroll to the new step:\n%s", s)
+	}
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Passed: true}}, time.Now())
+	save()
+	open()
+	send(tea.WindowSizeMsg{Width: 100, Height: 40})
+	shows("a solved task", press('3'), 3, "")
+}
+
+func TestShellInsideTheView(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	if err := store.Save(&state.State{Task: &state.Attempt{ID: "demo", StartedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}}}
+	asked, fail := "", errors.New("the node does not run")
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {}, nodes: []string{"lab-cp", "lab-w1"},
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil },
+		shell: func(node string) (*exec.Cmd, error) {
+			asked = node
+			return exec.Command("true"), fail
+		}}
+	m.load()
+	var cmd tea.Cmd
+	send := func(msg tea.Msg) string {
+		var next tea.Model
+		next, cmd = m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	has := func(s, want string) {
+		t.Helper()
+		if !strings.Contains(s, want) {
+			t.Errorf("%q is missing in:\n%s", want, s)
+		}
+	}
+	has(send(tea.WindowSizeMsg{Width: 80, Height: 20}), "o shell")
+	has(press('o'), "1 lab-cp   2 lab-w1")
+	if press('x'); cmd != nil || m.asking != "" || m.tab != tabTask {
+		t.Error("another key does not close the question")
+	}
+	press('o')
+	if press('2'); cmd == nil || m.tab != tabTask {
+		t.Fatal("2 does not open a shell")
+	}
+	has(send(cmd()), "the node does not run")
+	if asked != "lab-w1" {
+		t.Errorf("it opens %q, want lab-w1", asked)
+	}
+	has(press('1'), "o shell")
+
+	// Only a yes leaves the task.
+	has(press('x'), "Leave this task and delete its machines?")
+	if press('q'); cmd != nil || m.asking != "" {
+		t.Error("q is not a no")
+	}
+	press('x')
+	if press('y'); !quits(cmd) || m.action != ViewLeave {
+		t.Errorf("y gives %q", m.action)
+	}
+
+	fail = nil
+	press('o')
+	press('1')
+	if send(cmd()); cmd == nil || asked != "lab-cp" {
+		t.Errorf("it opens %q, want lab-cp", asked)
+	}
+	// A shell that ends with an error of its last command is not a problem.
+	has(send(closedMsg{exec.Command("false").Run()}), "o shell")
+	has(send(closedMsg{errors.New("no terminal")}), "no terminal")
+
+	press('c')
+	if press('o'); m.asking != "" {
+		t.Error("it offers a shell during a check")
+	}
+}
+
+func TestChecksNextToTheTask(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Explanation: "Turn it on.", Checks: []task.Check{{Name: "It works", Points: 5}}}
+	attempt := &state.Attempt{ID: "demo", StartedAt: time.Now()}
+	save := func() {
+		if err := store.Save(&state.State{Task: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {},
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil }}
+	m.load()
+	width, height := 170, 24
+	send := func(msg tea.Msg) string {
+		next, _ := m.Update(msg)
+		m = next.(model)
+		out := ansi.Strip(m.View().Content)
+		if n := lipgloss.Height(out); n != height {
+			t.Errorf("the view has %d lines, the terminal has %d", n, height)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if lipgloss.Width(line) > width {
+				t.Errorf("the line is wider than the terminal: %q", line)
+			}
+		}
+		return out
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	both := func(step, s, a, b string, want bool) {
+		t.Helper()
+		if got := strings.Contains(s, a) && strings.Contains(s, b); got != want {
+			t.Errorf("%s: %q and %q together is %v, want %v:\n%s", step, a, b, got, want, s)
+		}
+	}
+	both("before a check", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "You have not checked your work yet", true)
+
+	attempt.Record([]state.Result{{Name: "It works", Points: 5, Expected: "on", Found: "off"}}, time.Now())
+	save()
+	both("a check", send(doneMsg{}), "Do it.", "✗ It works", true)
+	press('3')
+	both("the solution", press('y'), "Turn it on.", "✗ It works", true)
+	if s := press('2'); strings.Count(s, "✗ It works") != 1 {
+		t.Errorf("the checks do not show once:\n%s", s)
+	}
+
+	// Many checks do not push the rest of the screen away.
+	var many []state.Result
+	for range 30 {
+		many = append(many, state.Result{Name: "One more", Points: 1})
+	}
+	attempt.Record(many, time.Now())
+	save()
+	both("many checks", press('1'), "Do it.", "Press 2 to see all of them.", false)
+	both("many checks", send(tick(time.Now())), "Do it.", "Press 2 to see all of them.", true)
+
+	width = 120
+	both("a narrow terminal", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "One more", false)
+}
+
+func TestEverySolutionHasSteps(t *testing.T) {
+	all, err := task.Load(tasks.FS, lab.Nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range all {
+		if n := len(solutionSteps(x.Explanation)); n < 2 {
+			t.Errorf("%s: the solution has %d step, so it shows all at once", x.ID, n)
+		}
 	}
 }
 

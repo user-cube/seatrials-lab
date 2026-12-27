@@ -67,6 +67,7 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 	if len(m.Tasks) > 0 && !running && (st.Task != nil || st.Lab != "") && !st.Exam.Running() {
 		next = append(next, [2]string{"seatrials up", "start the lab again, with your work"})
 	}
+	leave := len(m.Tasks) > 0
 	open := machines("Open lab", m.Open)
 	if len(m.Open) > 0 && !open && !st.Exam.Running() {
 		next = append(next, [2]string{"seatrials open", "start your open lab again"})
@@ -82,6 +83,10 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 	if running || open || other {
 		line("Memory", fmt.Sprintf("up to %.0f GB", m.Memory()))
 		next = append(next, [2]string{"seatrials down", "stop the machines, and keep your work"})
+	}
+
+	if leave {
+		next = append(next, [2]string{"seatrials leave", "delete the machines of the tasks, and keep your results"})
 	}
 
 	wide := len(slices.MaxFunc(next, func(a, b [2]string) int { return len(a[0]) - len(b[0]) })[0])

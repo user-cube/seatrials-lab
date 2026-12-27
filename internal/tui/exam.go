@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -28,7 +29,27 @@ const (
 	ExamEnd
 	// ExamTimeUp is ExamEnd because there is no time left.
 	ExamTimeUp
+	// ExamLeave ends the exam without a score, and deletes its VMs.
+	ExamLeave
 )
+
+// The tabs of the view of an exam task.
+const (
+	examTask = iota
+	examAll
+	examDocs
+	examTabs
+)
+
+// ExamOptions is what the view of an exam task needs from the commands.
+type ExamOptions struct {
+	Store state.Store
+	Tasks []*task.Task
+	// Shell is the command that opens a shell in one of the Nodes. The shell has
+	// to close after the time that is left.
+	Nodes []string
+	Shell func(ctx context.Context, node string, left time.Duration) (*exec.Cmd, error)
+}
 
 type examModel struct {
 	store   state.Store
@@ -40,11 +61,16 @@ type examModel struct {
 	now     time.Time
 	err     error
 
-	// listing shows the tasks of the exam in place of the text.
-	listing  bool
+	tab int
+	// selected is a place in the list of the tasks.
 	selected int
-	// docs shows what the real exam can open in place of the text.
-	docs bool
+
+	// nodes are the ones that shell can open, and choosing asks for one.
+	nodes    []string
+	shell    func(node string, left time.Duration) (*exec.Cmd, error)
+	choosing bool
+	// note says why the last key did nothing, until the next key.
+	note string
 
 	// asking is the action that waits for a yes.
 	asking, action ExamAction
@@ -58,13 +84,14 @@ type examModel struct {
 // ExamTask shows the current task of a mock exam, and the list of its tasks.
 // The task has no text before the user starts its clock. The view closes when
 // the time is up. With ExamGo, the number is the place of the task to go to.
-func ExamTask(ctx context.Context, store state.Store, all []*task.Task, st *state.State) (ExamAction, int, error) {
+func ExamTask(ctx context.Context, o ExamOptions, st *state.State) (ExamAction, int, error) {
 	style := "light"
 	if lipgloss.HasDarkBackground(os.Stdin, os.Stdout) {
 		style = "dark"
 	}
-	m := newExam(store, all, st)
-	m.style = style
+	m := newExam(o.Store, o.Tasks, st)
+	m.style, m.nodes = style, o.Nodes
+	m.shell = func(node string, left time.Duration) (*exec.Cmd, error) { return o.Shell(ctx, node, left) }
 	if m.err != nil {
 		return ExamClose, 0, m.err
 	}
@@ -142,7 +169,27 @@ func (m examModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
 		return m, nil
+	case shellMsg:
+		if msg.err != nil {
+			m.note = msg.err.Error()
+			return m, nil
+		}
+		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg { return closedMsg{err} })
+	case closedMsg:
+		m.note = shellNote(msg.err)
+		m.now = time.Now()
+		if _, err := m.load(); err != nil {
+			m.err = err
+			return m, tea.Quit
+		}
+		if m.left() <= 0 {
+			m.action = ExamTimeUp
+			return m, tea.Quit
+		}
+		m.layout()
+		return m, nil
 	case tea.KeyPressMsg:
+		m.note = ""
 		return m.key(msg)
 	}
 	var cmd tea.Cmd
@@ -162,34 +209,65 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if m.choosing {
+		m.choosing = false
+		for i, node := range m.nodes {
+			if msg.String() == fmt.Sprint(i+1) {
+				left := m.exam.Limit() - m.exam.Used(m.attempt, time.Now())
+				return m, func() tea.Msg {
+					cmd, err := m.shell(node, left)
+					return shellMsg{cmd, err}
+				}
+			}
+		}
+		if msg.String() != "ctrl+c" {
+			return m, nil
+		}
+	}
 	at := m.exam.At
 	switch msg.String() {
+	case "1", "2", "3":
+		m.show(int(msg.String()[0] - '1'))
+		return m, nil
+	case "tab", "right":
+		m.show((m.tab + 1) % examTabs)
+		return m, nil
+	case "shift+tab", "left":
+		m.show((m.tab + examTabs - 1) % examTabs)
+		return m, nil
+	case "o":
+		if m.exam.Waiting {
+			m.note = "A shell opens after you start the clock, with enter."
+		} else {
+			m.choosing = len(m.nodes) > 0
+		}
+		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
 	case "q", "esc":
-		if m.listing || m.docs {
-			m.show(false)
+		if m.tab != examTask {
+			m.show(examTask)
 			return m, nil
 		}
 		return m, tea.Quit
 	case "e":
 		m.asking = ExamEnd
 		return m, nil
+	case "x":
+		m.asking = ExamLeave
+		return m, nil
 	case "l":
-		m.show(!m.listing)
+		m.toggle(examAll)
 		return m, nil
 	case "d":
-		open := !m.docs
-		m.show(false)
-		m.docs = open
-		m.layout()
+		m.toggle(examDocs)
 		return m, nil
 	case "m":
 		if m.exam.OneWay {
 			return m, nil
 		}
 		place := at
-		if m.listing {
+		if m.tab == examAll {
 			place = m.selected
 		}
 		return m, m.change(func(st *state.State) {
@@ -216,18 +294,18 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.asking = ExamEnd
 		} else if !m.exam.OneWay {
 			// Every task has been open, so the user chooses.
-			m.show(true)
+			m.show(examAll)
 		}
 		return m, nil
 	case "enter":
 		switch {
-		case m.listing && (m.selected == at || m.exam.OneWay):
-			m.show(false)
-		case m.listing:
+		case m.tab == examAll && (m.selected == at || m.exam.OneWay):
+			m.show(examTask)
+		case m.tab == examAll:
 			m.action, m.to = ExamGo, m.selected
 			return m, tea.Quit
-		case m.docs:
-			m.show(false)
+		case m.tab == examDocs:
+			m.show(examTask)
 		case m.exam.Waiting:
 			m.now = time.Now()
 			return m, m.change(func(st *state.State) {
@@ -237,7 +315,7 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.listing {
+	if m.tab == examAll {
 		switch msg.String() {
 		case "up", "k":
 			m.selected--
@@ -265,28 +343,55 @@ func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// show opens or closes the list of tasks.
-func (m *examModel) show(list bool) {
-	m.listing, m.docs, m.selected = list, false, m.exam.At
-	m.layout()
-	if !list {
-		m.body.GotoTop()
+// show opens a tab. The list starts at the current task.
+func (m *examModel) show(tab int) {
+	if tab == m.tab {
+		return
 	}
+	m.tab, m.selected = tab, m.exam.At
+	m.body.GotoTop()
+	m.layout()
+}
+
+// toggle opens a tab, or goes back to the task from it.
+func (m *examModel) toggle(tab int) {
+	if m.tab == tab {
+		tab = examTask
+	}
+	m.show(tab)
+}
+
+// sideWidth is the space for the list of the tasks next to the open tab. It is
+// 0 when the terminal is not wide enough, or when the tab is the list.
+func (m examModel) sideWidth() int {
+	const gap, least = 3, 40
+	if left := m.width - maxWidth - gap; m.tab != examAll && left >= least {
+		return min(left, 70)
+	}
+	return 0
+}
+
+// bodyWidth is the space for the open tab.
+func (m examModel) bodyWidth() int {
+	if m.sideWidth() > 0 {
+		return maxWidth
+	}
+	return m.width
 }
 
 func (m *examModel) layout() {
 	if m.width == 0 {
 		return
 	}
-	m.body.SetWidth(m.width)
-	m.body.SetHeight(max(1, m.height-headerLines-3))
+	m.body.SetWidth(m.bodyWidth())
+	m.body.SetHeight(max(1, m.height-headerLines-5))
 	offset := m.body.YOffset()
-	if !m.listing {
+	if m.tab != examAll {
 		m.body.SetContent(m.content())
 		m.body.SetYOffset(offset)
 		return
 	}
-	m.body.SetContent(m.list())
+	m.body.SetContent(m.list(m.width, m.selected))
 	switch height := m.body.Height(); {
 	case m.selected < offset:
 		m.body.SetYOffset(m.selected)
@@ -298,7 +403,7 @@ func (m *examModel) layout() {
 }
 
 func (m examModel) content() string {
-	if m.docs {
+	if m.tab == examDocs {
 		return Docs(m.task.Exam, m.width)
 	}
 	if m.exam.Waiting {
@@ -310,7 +415,7 @@ func (m examModel) content() string {
 		}
 		return box(m.width).Render(green.Bold(true).Render(title) + "\n\n" + text + "\n\n" +
 			faint.Render("Each task has its own lab: a shell from another task no longer works. "+
-				"Open a new one in another terminal, with the command in the task."))
+				"After you start, press o for a new one, or use the command in the task in another terminal."))
 	}
 	// The title of a task can give the problem away, so it does not show.
 	return box(m.width).Render(cyan.Render(m.task.Domain)+
@@ -328,8 +433,9 @@ func (m examModel) weight(place int) int {
 }
 
 // list renders one line for each task. A task shows its domain and not its
-// name, because the name can give the problem away.
-func (m examModel) list() string {
+// name, because the name can give the problem away. In less space, the line has
+// no minutes and no domain.
+func (m examModel) list(width, selected int) string {
 	var b strings.Builder
 	for i, t := range m.exam.Tasks {
 		domain, minutes := "", 0
@@ -344,17 +450,33 @@ func (m examModel) list() string {
 			}
 		}
 		edge, name, flag := " ", bold, "  "
-		if i == m.selected {
+		if i == selected {
 			edge, name = cyan.Render("▌"), cyan.Bold(true)
 		}
 		if t.Flagged {
 			flag = yellow.Render("⚑ ")
 		}
-		line := fmt.Sprintf("%s %s %s %s%s  %s", edge, mark, name.Render(fmt.Sprintf("Task %-2d", i+1)), flag,
-			fmt.Sprintf("%3d%% %3d min", m.weight(i), minutes)+"  "+fmt.Sprintf("%-14s", note), faint.Render(domain))
-		b.WriteString(lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(line) + "\n")
+		line := fmt.Sprintf("%s %s %s %s%3d%%", edge, mark, name.Render(fmt.Sprintf("Task %-2d", i+1)), flag, m.weight(i))
+		if m.sideWidth() == 0 {
+			line += fmt.Sprintf(" %3d min", minutes)
+			note = lipgloss.NewStyle().Width(14).Render(note) + "  " + faint.Render(domain)
+		}
+		b.WriteString(lipgloss.NewStyle().MaxWidth(max(1, width)).Render(line+"  "+note) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// tabBar renders the names of the tabs, with the open one marked.
+func (m examModel) tabBar() string {
+	out := " "
+	for i, name := range [examTabs]string{"1 Task", "2 All tasks", "3 Docs"} {
+		s := lipgloss.NewStyle()
+		if i == m.tab {
+			s = cyan.Bold(true).Reverse(true)
+		}
+		out += s.Render(" "+name+" ") + "  "
+	}
+	return out
 }
 
 func (m examModel) View() tea.View {
@@ -386,12 +508,10 @@ func (m examModel) View() tea.View {
 	}
 	var keys []string
 	switch {
-	case m.docs:
-		keys = []string{key("d", "back to the task")}
-	case m.listing && m.exam.OneWay:
-		keys = []string{key("l", "back to the task")}
-	case m.listing:
-		keys = []string{key("↑↓", "choose"), key("enter", "go to the task"), key("m", "mark"), key("l", "back")}
+	case m.tab == examDocs, m.tab == examAll && m.exam.OneWay:
+		keys = []string{key("1", "back to the task")}
+	case m.tab == examAll:
+		keys = []string{key("↑↓", "choose"), key("enter", "go to the task"), key("m", "mark"), key("1", "back")}
 	default:
 		if m.exam.Waiting {
 			keys = append(keys, key("enter", label("start the clock", "start")))
@@ -400,11 +520,18 @@ func (m examModel) View() tea.View {
 			if place > 0 {
 				keys = append(keys, key("p", label("previous task", "prev")))
 			}
-			keys = append(keys, key("n", label("next task", "next")), key("l", label("all tasks", "tasks")), key("m", "mark"))
+			keys = append(keys, key("n", label("next task", "next")), key("m", "mark"))
 		} else if !m.exam.Waiting {
-			keys = append(keys, key("n", "hand in"), key("l", label("all tasks", "tasks")))
+			keys = append(keys, key("n", "hand in"))
 		}
-		keys = append(keys, key("d", "docs"), key("e", label("end the exam", "end")), key("q", "close"))
+		if !m.exam.Waiting {
+			keys = append(keys, key("o", "shell"))
+		}
+		keys = append(keys, key("1-3", "tabs"), key("e", label("end the exam", "end")))
+		if m.width >= 116 {
+			keys = append(keys, key("x", "leave"))
+		}
+		keys = append(keys, key("q", "close"))
 	}
 	help := strings.Join(keys, "   ")
 	if !m.body.AtBottom() {
@@ -414,6 +541,8 @@ func (m examModel) View() tea.View {
 	switch m.asking {
 	case ExamGo:
 		question = "Hand in this task? You can not come back to it."
+	case ExamLeave:
+		question = "Leave the exam without a score, and delete its machines?"
 	case ExamEnd:
 		question = "End the exam now?"
 		if closed := count - started; closed > 0 {
@@ -424,7 +553,17 @@ func (m examModel) View() tea.View {
 		// The keys come first: the question can be wider than the terminal.
 		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
 	}
-	v := tea.NewView(header + "\n" + line + "\n" + m.body.View() + "\n" + line + "\n" + cut.Render("  "+help))
+	if m.choosing {
+		help = nodeQuestion(m.nodes)
+	}
+	if m.note != "" {
+		help = yellow.Render(m.note)
+	}
+	body := m.body.View()
+	if width := m.sideWidth(); width > 0 {
+		body = beside(body, bold.Render("  All tasks")+"\n\n"+m.list(width, m.exam.At), m.body.Height())
+	}
+	v := tea.NewView(header + "\n" + line + "\n" + cut.Render(m.tabBar()) + "\n\n" + body + "\n" + line + "\n" + cut.Render("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
 	return v
@@ -445,11 +584,72 @@ func ExamTime(e *state.Exam, a *state.Attempt, now time.Time, width int) string 
 	return Bar(fraction, width, color) + color.Bold(true).Render("  "+duration(left)+" left") + faint.Render(" of "+duration(e.Limit()))
 }
 
-// ExamReport renders the score of a mock exam that ended: the total, each
-// domain, and each task with the checks that failed. The tasks are all of the
-// exam, in the order of the list.
-func ExamReport(e *state.Exam, tasks []*task.Task, width int) string {
-	var b strings.Builder
+// domainScore is the result of one domain of a mock exam.
+type domainScore struct {
+	name    string
+	percent int
+	tasks   []*task.Task
+}
+
+// domainScores groups the tasks that the exam has, in the order of the list.
+func domainScores(e *state.Exam, tasks []*task.Task) []domainScore {
+	var out []domainScore
+	at := map[string]int{}
+	for _, t := range tasks {
+		if resultOf(e, t) == nil {
+			continue
+		}
+		if _, ok := at[t.Domain]; !ok {
+			at[t.Domain] = len(out)
+			out = append(out, domainScore{name: t.Domain})
+		}
+		d := &out[at[t.Domain]]
+		d.tasks = append(d.tasks, t)
+	}
+	for i, d := range out {
+		sum := 0.0
+		for _, t := range d.tasks {
+			sum += resultOf(e, t).Fraction()
+		}
+		out[i].percent = int(100*sum/float64(len(d.tasks)) + 1e-9)
+	}
+	return out
+}
+
+func (d domainScore) title() string {
+	return "  " + cyan.Bold(true).Render(d.name) + " " + scoreColor(d.percent, 100).Render(fmt.Sprintf("%d%%", d.percent))
+}
+
+// resultOf is the result of a task, or nil when the exam does not have it.
+func resultOf(e *state.Exam, t *task.Task) *state.ExamTask {
+	for i := range e.Tasks {
+		if e.Tasks[i].ID == t.ID {
+			return &e.Tasks[i]
+		}
+	}
+	return nil
+}
+
+// scoreOf renders the mark of a task, and its points and time.
+func scoreOf(r *state.ExamTask, minutes int) (mark, note string) {
+	if !r.Started {
+		return red.Render("✗"), faint.Render("not opened")
+	}
+	got, total := state.Score(r.Results)
+	c := scoreColor(got, total)
+	mark = red.Render("✗")
+	if got > 0 {
+		mark = c.Render("◐")
+	}
+	if got == total {
+		mark = green.Render("✓")
+	}
+	return mark, c.Render(fmt.Sprintf("%d of %d points", got, total)) +
+		faint.Render(fmt.Sprintf(" · %s of %s", duration(time.Duration(r.Seconds*float64(time.Second))), duration(time.Duration(minutes)*time.Minute)))
+}
+
+// examScore renders the name of the exam with the verdict, the score and the time.
+func examScore(e *state.Exam, tasks []*task.Task, width int) (title, score, clock string) {
 	color, verdict := red, " NOT PASSED "
 	if e.Passed() {
 		color, verdict = green, " PASSED "
@@ -458,43 +658,27 @@ func ExamReport(e *state.Exam, tasks []*task.Task, width int) string {
 	if len(tasks) > 0 {
 		name = tasks[0].Exam.Name
 	}
-	place := map[string]int{}
-	for i, t := range e.Tasks {
-		place[t.ID] = i
-	}
-	groups, order := map[string][]*task.Task{}, []string{}
-	for _, t := range tasks {
-		if _, ok := place[t.ID]; ok {
-			if groups[t.Domain] == nil {
-				order = append(order, t.Domain)
-			}
-			groups[t.Domain] = append(groups[t.Domain], t)
-		}
-	}
+	bar := min(32, max(10, width-46))
+	used := e.Used(nil, time.Time{})
+	return "  " + bold.Render(name+" mock exam") + "  " + color.Bold(true).Reverse(true).Render(verdict),
+		fmt.Sprintf("  Score  %s%s  %s", Bar(float64(e.Score())/100, bar, color), color.Bold(true).Render(fmt.Sprintf(" %3d%%", e.Score())),
+			faint.Render(fmt.Sprintf("%d%% to pass", e.Pass))),
+		fmt.Sprintf("  Time   %s  %s of %s", Bar(float64(used)/float64(max(1, e.Limit())), bar, cyan), duration(used), duration(e.Limit()))
+}
+
+// ExamReport renders the score of a mock exam that ended: the total, each
+// domain, and each task with the checks that failed. The tasks are all of the
+// exam, in the order of the list.
+func ExamReport(e *state.Exam, tasks []*task.Task, width int) string {
+	var b strings.Builder
 	lost := false
-	for _, domain := range order {
-		sum := 0.0
-		for _, t := range groups[domain] {
-			sum += e.Tasks[place[t.ID]].Fraction()
-		}
-		percent := int(100*sum/float64(len(groups[domain])) + 1e-9)
-		fmt.Fprintf(&b, "\n  %s %s\n", cyan.Bold(true).Render(domain), scoreColor(percent, 100).Render(fmt.Sprintf("%d%%", percent)))
-		for _, t := range groups[domain] {
-			r := e.Tasks[place[t.ID]]
-			got, total := state.Score(r.Results)
-			mark, note := red.Render("✗"), faint.Render("not opened")
-			if r.Started {
-				c := scoreColor(got, total)
-				if got > 0 {
-					mark = c.Render("◐")
-				}
-				if got == total {
-					mark = green.Render("✓")
-				}
-				note = c.Render(fmt.Sprintf("%d of %d points", got, total)) +
-					faint.Render(fmt.Sprintf(" · %s of %s", duration(time.Duration(r.Seconds*float64(time.Second))), duration(time.Duration(t.Minutes)*time.Minute)))
-			}
+	for _, d := range domainScores(e, tasks) {
+		fmt.Fprintf(&b, "\n%s\n", d.title())
+		for _, t := range d.tasks {
+			r := resultOf(e, t)
+			mark, note := scoreOf(r, t.Minutes)
 			fmt.Fprintf(&b, "  %s %s  %s\n    %s\n", mark, bold.Render(t.ID), note, t.Title)
+			got, total := state.Score(r.Results)
 			lost = lost || !r.Started || got < total
 			for _, c := range r.Results {
 				if !c.Passed {
@@ -510,12 +694,8 @@ func ExamReport(e *state.Exam, tasks []*task.Task, width int) string {
 		fmt.Fprintf(&b, "\n  %s\n  %s\n", faint.Render("Read how to solve a task, or do it again:"), "seatrials solution <task>\n  seatrials start <task>")
 	}
 	// The score comes last, because the list can be longer than the terminal.
-	bar := min(32, max(10, width-46))
-	fmt.Fprintf(&b, "\n  %s  %s\n\n", bold.Render(name+" mock exam"), color.Bold(true).Reverse(true).Render(verdict))
-	fmt.Fprintf(&b, "  Score  %s%s  %s\n", Bar(float64(e.Score())/100, bar, color), color.Bold(true).Render(fmt.Sprintf(" %3d%%", e.Score())),
-		faint.Render(fmt.Sprintf("%d%% to pass", e.Pass)))
-	used := e.Used(nil, time.Time{})
-	fmt.Fprintf(&b, "  Time   %s  %s of %s\n", Bar(float64(used)/float64(max(1, e.Limit())), bar, cyan), duration(used), duration(e.Limit()))
+	title, score, clock := examScore(e, tasks, width)
+	fmt.Fprintf(&b, "\n%s\n\n%s\n%s\n", title, score, clock)
 	return b.String()
 }
 
