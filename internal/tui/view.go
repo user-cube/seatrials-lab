@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,10 @@ type ViewOptions struct {
 	// Next is the task to do after the one in the state, or nil.
 	Next  func(*state.State) *task.Task
 	Check Check
+	// Shell is the command that opens a shell in one of the Nodes. It fails when
+	// the node does not run.
+	Nodes []string
+	Shell func(ctx context.Context, node string) (*exec.Cmd, error)
 	// Back is true when there is another screen behind the view.
 	Back bool
 }
@@ -64,6 +69,12 @@ type model struct {
 	width, height int
 	body          viewport.Model
 
+	// nodes are the ones that shell can open.
+	nodes []string
+	shell func(node string) (*exec.Cmd, error)
+	// note says why the last key did nothing, until the next key.
+	note string
+
 	// check starts the checks. Its result comes back as a doneMsg.
 	check       func()
 	checking    bool
@@ -75,7 +86,7 @@ type model struct {
 	// offsets is how far down the user was in each tab.
 	offsets [tabs]int
 	// asking is the question on the screen, if there is one: ViewNext,
-	// ViewAgain, or askSolution.
+	// ViewAgain, askSolution or askNode.
 	asking string
 	// revealed is true after the user asks for the solution of a task that is
 	// not solved, so there is only one question.
@@ -89,7 +100,20 @@ type model struct {
 	closed bool
 }
 
-const askSolution = "solution"
+const (
+	askSolution = "solution"
+	askNode     = "node"
+)
+
+type (
+	// shellMsg has the shell to open, or why it can not open.
+	shellMsg struct {
+		cmd *exec.Cmd
+		err error
+	}
+	// closedMsg comes when the user leaves the shell.
+	closedMsg struct{ err error }
+)
 
 // View shows the current task until the user closes it. It reads the state
 // again every second, so it follows a check from another terminal. The user can
@@ -104,7 +128,7 @@ func View(ctx context.Context, o ViewOptions) (action string, next *task.Task, e
 	}
 	var p *tea.Program
 	var running sync.WaitGroup
-	m := model{store: o.Store, find: o.Find, nextTask: o.Next, back: o.Back, style: style, now: time.Now(), body: viewport.New(), check: func() {
+	m := model{store: o.Store, find: o.Find, nextTask: o.Next, back: o.Back, style: style, now: time.Now(), body: viewport.New(), nodes: o.Nodes, shell: func(node string) (*exec.Cmd, error) { return o.Shell(ctx, node) }, check: func() {
 		running.Go(func() { p.Send(doneMsg{o.Check(ctx, sender{p})}) })
 	}}
 	m.load()
@@ -208,13 +232,41 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
 		return m, nil
+	case shellMsg:
+		if msg.err != nil {
+			m.note = msg.err.Error()
+			return m, nil
+		}
+		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg { return closedMsg{err} })
+	case closedMsg:
+		// A shell ends with the exit code of its last command, so that is no error.
+		var exit *exec.ExitError
+		if msg.err != nil && !errors.As(msg.err, &exit) {
+			m.note = msg.err.Error()
+		}
+		m.now = time.Now()
+		m.load()
+		m.layout()
+		return m, nil
 	case tea.KeyPressMsg:
+		m.note = ""
 		if msg.String() == "ctrl+c" {
 			m.closed = true
 			return m, tea.Quit
 		}
 		if question := m.asking; question != "" {
 			m.asking = ""
+			if question == askNode {
+				for i, node := range m.nodes {
+					if msg.String() == fmt.Sprint(i+1) {
+						return m, func() tea.Msg {
+							cmd, err := m.shell(node)
+							return shellMsg{cmd, err}
+						}
+					}
+				}
+				return m, nil
+			}
 			if msg.String() != "y" {
 				return m, nil
 			}
@@ -251,6 +303,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.tab == tabSolution && m.stepsLeft() > 0 {
 				m.steps += m.stepsLeft()
 				m.layout()
+			}
+			return m, nil
+		case "o":
+			// The checks report to the screen, which a shell takes over.
+			if m.task != nil && len(m.nodes) > 0 && !m.checking {
+				m.asking = askNode
 			}
 			return m, nil
 		case "n":
@@ -512,11 +570,11 @@ func (m model) View() tea.View {
 			help += key("enter", "next step") + "   " + key("a", "all") + "   "
 		}
 		if !m.solved() {
-			help += key("c", "check") + "   "
+			help += key("c", "check") + "   " + key("o", "shell") + "   "
 		}
 		help += key("1-4", "tabs") + "   "
 	}
-	if m.width >= 80 {
+	if m.width >= 100 {
 		help += key("↑↓", "scroll") + "   "
 	}
 	help += key("q", quit)
@@ -537,6 +595,16 @@ func (m model) View() tea.View {
 	if question != "" {
 		// The keys come first: the question can be wider than the terminal.
 		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
+	}
+	if m.asking == askNode {
+		help = yellow.Render("Open a shell in:") + "   "
+		for i, node := range m.nodes {
+			help += key(fmt.Sprint(i+1), node) + "   "
+		}
+		help += faint.Render("Leave it with exit.")
+	}
+	if m.note != "" {
+		help = yellow.Render(m.note)
 	}
 	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + m.body.View() + "\n" + line + "\n" +
 		lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render("  "+help))

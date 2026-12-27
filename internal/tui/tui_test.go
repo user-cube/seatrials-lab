@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -413,6 +414,65 @@ func TestSolutionStepByStep(t *testing.T) {
 	open()
 	send(tea.WindowSizeMsg{Width: 100, Height: 40})
 	shows("a solved task", press('3'), 3, "")
+}
+
+func TestShellInsideTheView(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+	if err := store.Save(&state.State{Task: &state.Attempt{ID: "demo", StartedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	x := &task.Task{ID: "demo", Minutes: 10, Statement: "Do it.", Checks: []task.Check{{Name: "It works", Points: 5}}}
+	asked, fail := "", errors.New("the node does not run")
+	m := model{store: store, style: "notty", now: time.Now(), check: func() {}, nodes: []string{"lab-cp", "lab-w1"},
+		find: func(*state.Attempt) (*task.Task, error) { return x, nil },
+		shell: func(node string) (*exec.Cmd, error) {
+			asked = node
+			return exec.Command("true"), fail
+		}}
+	m.load()
+	var cmd tea.Cmd
+	send := func(msg tea.Msg) string {
+		var next tea.Model
+		next, cmd = m.Update(msg)
+		m = next.(model)
+		return ansi.Strip(m.View().Content)
+	}
+	press := func(key rune) string { return send(tea.KeyPressMsg{Code: key, Text: string(key)}) }
+	has := func(s, want string) {
+		t.Helper()
+		if !strings.Contains(s, want) {
+			t.Errorf("%q is missing in:\n%s", want, s)
+		}
+	}
+	has(send(tea.WindowSizeMsg{Width: 80, Height: 20}), "o shell")
+	has(press('o'), "1 lab-cp   2 lab-w1")
+	if press('x'); cmd != nil || m.asking != "" || m.tab != tabTask {
+		t.Error("another key does not close the question")
+	}
+	press('o')
+	if press('2'); cmd == nil || m.tab != tabTask {
+		t.Fatal("2 does not open a shell")
+	}
+	has(send(cmd()), "the node does not run")
+	if asked != "lab-w1" {
+		t.Errorf("it opens %q, want lab-w1", asked)
+	}
+	has(press('1'), "o shell")
+
+	fail = nil
+	press('o')
+	press('1')
+	if send(cmd()); cmd == nil || asked != "lab-cp" {
+		t.Errorf("it opens %q, want lab-cp", asked)
+	}
+	// A shell that ends with an error of its last command is not a problem.
+	has(send(closedMsg{exec.Command("false").Run()}), "o shell")
+	has(send(closedMsg{errors.New("no terminal")}), "no terminal")
+
+	press('c')
+	if press('o'); m.asking != "" {
+		t.Error("it offers a shell during a check")
+	}
 }
 
 func TestEverySolutionHasSteps(t *testing.T) {

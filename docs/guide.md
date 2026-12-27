@@ -22,6 +22,7 @@ Use `sudo` for the commands that need root. `kubectl` works only for your own us
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
 - A task has four tabs: the text, the checks, the solution and the sites that you can open. Press their number, or Tab. The solution opens after your first check, one step at a time: Enter shows the next step, and `a` shows all of them. When the task is solved, all of it shows.
+- `o` in a task opens a shell in one of its nodes, in the same window. `exit` goes back to the task. The clock keeps running.
 - You can check a task as many times as you want. You get points for each part that is right.
 - Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
 - `seatrials results` saves your best results in a file. Import it on [the website](https://seatrials.ruicoelho.dev), in the page of your exam, to see your weakest domains and what to practice next.
