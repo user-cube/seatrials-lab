@@ -21,6 +21,14 @@ brew install user-cube/tap/seatrials
 
 You need macOS or Linux, 4 GB of free memory and about 12 GB of disk. It is tested only on a Mac with Apple silicon. Without Homebrew, see [the guide](docs/guide.md#install-without-homebrew).
 
+## Start here
+
+```bash
+seatrials
+```
+
+It opens a menu: continue what you were doing, choose an exam, take a mock exam or start your own lab. Everything in it also has its own command, below.
+
 ## Do a task
 
 1. Choose a task, and press Enter to start it. The first time takes about 5 minutes, and then about 2.
@@ -87,7 +95,7 @@ A task does not delete your open lab. [The guide](docs/guide.md#open-labs) has t
 ## More
 
 - [The guide](docs/guide.md): how the mock exam works, `kubectl` from your computer, disk space and settings
-- `seatrials --help`: every command
+- `seatrials --help`: every command, in groups
 - [CONTRIBUTING.md](CONTRIBUTING.md): add a task. It needs no Go code
 
 ## License

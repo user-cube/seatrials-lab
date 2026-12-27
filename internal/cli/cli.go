@@ -136,23 +136,45 @@ func showView(ctx context.Context, l *lab.Lab) error {
 
 func root() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "seatrials",
-		Short:         "Hands-on practice for the Kubernetes exams on local virtual machines",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Version:       currentVersion(),
+		Use:   "seatrials",
+		Short: "Hands-on practice for the Kubernetes exams on local virtual machines",
+		Long: "Hands-on practice for the Kubernetes exams on local virtual machines.\n\n" +
+			"Without a command, it opens a menu with the exams, the mock exams and your open lab.",
+		SilenceUsage:          true,
+		SilenceErrors:         true,
+		DisableFlagsInUseLine: true,
+		Version:               currentVersion(),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !interactive() {
+				return cmd.Help()
+			}
+			return home(cmd)
+		},
 	}
 	cmd.SetVersionTemplate("{{.Version}}\n")
 	cmd.CompletionOptions.HiddenDefaultCmd = true
-	cmd.AddCommand(listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(),
-		openCmd(), breakCmd(), sshCmd(), envCmd(), upCmd(), resetCmd(), downCmd(), deleteCmd(), resultsCmd(), verifyCmd(), exportCmd(), versionCmd())
+	// The help shows the commands in groups, in the order of this list.
+	cobra.EnableCommandSorting = false
+	group := func(id, title string, commands ...*cobra.Command) {
+		cmd.AddGroup(&cobra.Group{ID: id, Title: title})
+		for _, c := range commands {
+			c.GroupID = id
+		}
+		cmd.AddCommand(commands...)
+	}
 	// Every exam has its own command. An error here shows in the commands that
 	// read the tasks.
-	if exams, err := task.Exams(tasks.FS); err == nil {
-		for _, e := range exams {
-			cmd.AddCommand(examCmd(e))
+	var exams []*cobra.Command
+	if all, err := task.Exams(tasks.FS); err == nil {
+		for _, e := range all {
+			exams = append(exams, examCmd(e))
 		}
 	}
+	group("exams", "Exams, to choose a task or take a mock exam:", exams...)
+	group("tasks", "Tasks:", listCmd(), startCmd(), viewCmd(), checkCmd(), solutionCmd(), resultsCmd())
+	group("open", "Your own lab:", openCmd(), breakCmd())
+	group("machines", "Virtual machines:", sshCmd(), envCmd(), upCmd(), downCmd(), resetCmd(), deleteCmd())
+	cmd.AddCommand(verifyCmd(), exportCmd(), versionCmd())
 	return cmd
 }
 
@@ -160,7 +182,7 @@ func root() *cobra.Command {
 func examCmd(e *task.Exam) *cobra.Command {
 	var list, exam, oneWay, yes bool
 	var count int
-	short, note := "Choose a task of the "+e.Name+" exam (--list prints them)", ""
+	short, note := e.Title, ""
 	if e.Experimental {
 		short += ", experimental"
 		note = "This exam is experimental: it is at an early stage, and its tasks can contain several mistakes.\n\n"
@@ -183,13 +205,17 @@ func examCmd(e *task.Exam) *cobra.Command {
 			if list || !interactive() {
 				return printList(e.ID)
 			}
-			return pickTasks(cmd, e.ID)
+			err := pickTasks(cmd, e.ID, false)
+			if errors.Is(err, tui.ErrClosed) {
+				return nil
+			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVarP(&list, "list", "l", false, "print the tasks and exit")
 	cmd.Flags().BoolVar(&exam, "exam", false, "take a mock exam, or continue it")
 	cmd.Flags().BoolVar(&oneWay, "one-way", false, "do not keep the VMs of a task that you leave: less disk space, but you can not go back to it")
-	cmd.Flags().IntVar(&count, "tasks", 10, "number of tasks of the mock exam")
+	cmd.Flags().IntVar(&count, "tasks", mockTasks, "number of tasks of the mock exam")
 	yesFlag(cmd, &yes)
 	cmd.MarkFlagsMutuallyExclusive("list", "exam")
 	return cmd
@@ -198,8 +224,12 @@ func examCmd(e *task.Exam) *cobra.Command {
 // examKey marks the commands of the exams.
 const examKey = "exam"
 
+// mockTasks is how many tasks a mock exam has, if the user does not say it.
+const mockTasks = 10
+
 // pickTasks shows the list again after each task, until the user closes it.
-func pickTasks(cmd *cobra.Command, exam string) error {
+// With back, there is another screen behind the list.
+func pickTasks(cmd *cobra.Command, exam string, back bool) error {
 	for {
 		l, err := newLab()
 		if err != nil {
@@ -213,7 +243,7 @@ func pickTasks(cmd *cobra.Command, exam string) error {
 		if err != nil {
 			return err
 		}
-		t, err := tui.Pick(cmd.Context(), some, st)
+		t, err := tui.Pick(cmd.Context(), some, st, back)
 		if err != nil || t == nil {
 			return err
 		}
@@ -690,7 +720,7 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		dir, err := folder()
 		switch cmd.Name() {
-		case "list", "start", "view", "check", "solution", "up", "open", "version":
+		case root.Name(), "list", "start", "view", "check", "solution", "up", "open", "version":
 		default:
 			if cmd.Annotations[examKey] == "" {
 				return

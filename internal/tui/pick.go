@@ -19,21 +19,30 @@ type pickModel struct {
 	// current is the task in progress, if there is one.
 	current  string
 	selected int
-	chosen   bool
+	// back is true when there is another screen behind the list.
+	back           bool
+	chosen, closed bool
 
 	width, height int
 	body          viewport.Model
 }
 
 // Pick shows the tasks of one exam until the user chooses one. The result is
-// nil when the user closes the list.
-func Pick(ctx context.Context, tasks []*task.Task, st *state.State) (*task.Task, error) {
-	end, err := tea.NewProgram(newPick(tasks, st), tea.WithContext(ctx)).Run()
+// nil when the user closes the list, and ErrClosed says that it was with ctrl+c.
+func Pick(ctx context.Context, tasks []*task.Task, st *state.State, back bool) (*task.Task, error) {
+	start := newPick(tasks, st)
+	start.back = back
+	end, err := tea.NewProgram(start, tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) {
 		return nil, context.Canceled
 	}
-	if m, ok := end.(pickModel); ok && m.chosen && err == nil {
-		return m.tasks[m.selected], nil
+	if m, ok := end.(pickModel); ok && err == nil {
+		if m.closed {
+			return nil, ErrClosed
+		}
+		if m.chosen {
+			return m.tasks[m.selected], nil
+		}
 	}
 	return nil, err
 }
@@ -72,7 +81,10 @@ func (m pickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.KeyPressMsg:
 		switch msg.String() {
-		case "q", "esc", "ctrl+c":
+		case "ctrl+c":
+			m.closed = true
+			return m, tea.Quit
+		case "q", "esc":
 			return m, tea.Quit
 		case "enter":
 			m.chosen = true
@@ -122,11 +134,14 @@ func (m pickModel) View() tea.View {
 	cut := lipgloss.NewStyle().MaxWidth(max(1, m.width))
 	line := faint.Render(strings.Repeat("─", max(0, m.width)))
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
-	start := "start"
+	start, quit := "start", "close"
+	if m.back {
+		quit = "back"
+	}
 	if m.tasks[m.selected].ID == m.current {
 		start = "continue"
 	}
-	help := key("↑↓", "choose") + "   " + key("enter", start) + "   " + key("q", "close")
+	help := key("↑↓", "choose") + "   " + key("enter", start) + "   " + key("q", quit)
 	if !m.body.AtBottom() {
 		help += "   " + yellow.Render("↓ more below")
 	}

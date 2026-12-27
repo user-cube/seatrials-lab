@@ -276,9 +276,8 @@ func List(all []*task.Task, best map[string]state.Best) string {
 	return head + "\n" + text
 }
 
-// solvedBar renders how many of the tasks are solved.
-func solvedBar(all []*task.Task, best map[string]state.Best) string {
-	solved, total := 0, 0
+// solvedOf counts the tasks, and the ones that are solved.
+func solvedOf(all []*task.Task, best map[string]state.Best) (solved, total int) {
 	seen := map[string]bool{}
 	for _, t := range all {
 		// A task that several exams use counts once.
@@ -291,6 +290,12 @@ func solvedBar(all []*task.Task, best map[string]state.Best) string {
 			solved++
 		}
 	}
+	return solved, total
+}
+
+// solvedBar renders how many of the tasks are solved.
+func solvedBar(all []*task.Task, best map[string]state.Best) string {
+	solved, total := solvedOf(all, best)
 	fraction := 0.0
 	if total > 0 {
 		fraction = float64(solved) / float64(total)
