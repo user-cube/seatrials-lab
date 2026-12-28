@@ -3,10 +3,6 @@
 
 # en: 1. local-path is the default class
 # pt: 1. A local-path é a classe por omissão
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get storageclass"
 Enter

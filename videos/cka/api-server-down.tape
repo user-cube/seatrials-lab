@@ -3,10 +3,6 @@
 
 # en: 1. kubectl does not work, so look at the containers with crictl
 # pt: 1. O kubectl não funciona, por isso vê os contentores com o crictl
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get nodes 2>&1 | tail -1"
 Enter

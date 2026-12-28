@@ -3,10 +3,6 @@
 
 # en: 1. The Pod has two containers, and one restart
 # pt: 1. O Pod tem dois contentores, e um reinício
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pod payments -n bank"
 Enter

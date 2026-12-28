@@ -3,10 +3,6 @@
 
 # en: 1. api can not reach db. Look at the policy and at the labels.
 # pt: 1. O api não chega ao db. Vê a política e as labels.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k exec -n shop deploy/api -- wget -qO- -T 2 db"
 Enter

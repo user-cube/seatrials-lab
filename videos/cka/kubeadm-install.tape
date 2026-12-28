@@ -3,10 +3,6 @@
 
 # en: 1. Prepare the node: kernel modules, and let it forward traffic
 # pt: 1. Prepara o nó: módulos do kernel, e deixa-o encaminhar tráfego
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "printf 'overlay\nbr_netfilter\n' | sudo tee /etc/modules-load.d/k8s.conf"
 Enter
@@ -70,15 +66,7 @@ Type "sudo apt-mark hold kubelet kubeadm kubectl"
 Enter
 Wait /\$$/
 Sleep 2s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 
 # en: Do all of this on lab-w1 too. This part is cut.
@@ -96,15 +84,7 @@ Type "kubeadm version -o short"
 Enter
 Wait /\$$/
 Sleep 2.5s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 
 # en: 2. Create the control plane, with the address and the Pod network of the task
@@ -148,22 +128,7 @@ Type "kubeadm token create --print-join-command | tee join.txt"
 Enter
 Wait+Screen /discovery/
 Sleep 4s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Hide
-Type@1ms `J=$(seatrials ssh lab-cp -- cat join.txt | tr -d '\r'); seatrials ssh lab-w1 -- sh -c "echo '$J' > join.txt"; clear`
-Enter
-Sleep 1s
-Wait@60s />$/
-Sleep 300ms
-Show
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1 join.txt
 Sleep 600ms
 
 # en: Run it on lab-w1 with sudo. Here it is in a file.
@@ -176,15 +141,7 @@ Wait@900s /\$$/
 Sleep 300ms
 Show
 Sleep 3s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Hide
 Type@1ms 'until [ "$(kubectl get nodes --no-headers | grep -cw Ready)" = 2 ] && [ "$(kubectl get deploy coredns -n kube-system -o jsonpath={.status.readyReplicas})" = 2 ] && ! kubectl get pods -A --no-headers | grep -qE " 0/1 "; do sleep 3; done; clear'

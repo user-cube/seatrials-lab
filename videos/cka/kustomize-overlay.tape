@@ -3,10 +3,6 @@
 
 # en: 1. Look at the base
 # pt: 1. Vê a base
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k kustomize /opt/shop/base | grep -E '^kind|name:|replicas|image'"
 Enter

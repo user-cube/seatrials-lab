@@ -3,10 +3,6 @@
 
 # en: 1. First kubeadm, on both nodes. Each version has its own repository.
 # pt: 1. Primeiro o kubeadm, nos dois nós. Cada versão tem o seu repositório.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get nodes"
 Enter
@@ -44,15 +40,7 @@ Type "kubeadm version -o short"
 Enter
 Wait /\$$/
 Sleep 2s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 
 # en: The same on lab-w1. The waits are cut.
@@ -89,15 +77,7 @@ Type "kubeadm version -o short"
 Enter
 Wait /\$$/
 Sleep 2s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 
 # en: 2. Upgrade the control plane. It takes some minutes, and the wait is cut.
@@ -182,15 +162,7 @@ Type "k get nodes"
 Enter
 Wait /\$$/
 Sleep 3s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 
 # en: 4. On the worker: first the configuration, with upgrade node
@@ -203,15 +175,7 @@ Wait@900s /\$$/
 Sleep 300ms
 Show
 Sleep 2s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 
 # en: Drain it from lab-cp
@@ -224,15 +188,7 @@ Wait@900s /\$$/
 Sleep 300ms
 Show
 Sleep 1.5s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 
 # en: Then its kubelet
@@ -261,15 +217,7 @@ Type "sudo systemctl restart kubelet"
 Enter
 Wait /\$$/
 Sleep 1s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Type "k uncordon lab-w1"
 Enter

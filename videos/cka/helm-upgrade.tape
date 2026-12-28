@@ -3,10 +3,6 @@
 
 # en: 1. Look at the version of the release, and at its own values
 # pt: 1. Vê a versão da release, e os valores próprios dela
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "helm list -n web -o yaml | grep -E 'chart|revision|status'"
 Enter

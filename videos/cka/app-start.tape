@@ -3,10 +3,6 @@
 
 # en: 1. Look at the status of the Pods: each Deployment fails in its own way
 # pt: 1. Olha para o estado dos Pods: cada Deployment falha à sua maneira
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pods -n shop"
 Enter

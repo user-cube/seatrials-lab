@@ -8,10 +8,16 @@ Sleep 400ms
 Enter
 Wait+Screen /Start here/
 Sleep 3.5s
-# en: The tool creates two machines with Kubernetes. The wait is cut.
-# pt: A ferramenta cria duas máquinas com Kubernetes. A espera foi cortada.
+# en: The tool creates two machines with Kubernetes. The ship shows the progress.
+# pt: A ferramenta cria duas máquinas com Kubernetes. O navio mostra o progresso.
 Enter
 Sleep 5s
+Hide
+Wait+Screen /Wait for the cluster +[0-9]+s · [3-9]/
+Show
+# en: In the port, the crane unloads the containers that are ready. The wait is cut.
+# pt: No porto, a grua descarrega os contentores que estão prontos. A espera foi cortada.
+Sleep 10s
 Hide
 Wait+Screen /Tutorial 1/
 Sleep 12s
@@ -27,8 +33,10 @@ Sleep 5s
 # en: The solution opens one step at a time
 # pt: A solução abre um passo de cada vez
 Type "3"
-Sleep 1.5s
-Type "y"
+Sleep 2s
+Right
+Sleep 1.2s
+Enter
 Wait+Screen /Tutorial 3/
 Sleep 4.5s
 # en: The O key opens a shell in a machine. Do the task there.

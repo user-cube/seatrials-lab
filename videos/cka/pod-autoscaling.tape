@@ -3,10 +3,6 @@
 
 # en: 1. There are metrics, and the container asks for CPU. The HPA needs both.
 # pt: 1. Há métricas, e o contentor pede CPU. O HPA precisa das duas coisas.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k top pods -n front"
 Enter

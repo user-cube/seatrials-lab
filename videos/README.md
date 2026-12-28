@@ -4,7 +4,7 @@ Each `.tape` file here is a video for the [Sea Trials](https://seatrials.ruicoel
 
 | Tape | What it shows | Where |
 |---|---|---|
-| `tour` | The tutorial, from the menu to the end | "How to start" on the tasks page, and the README |
+| `tour` | The tutorial, from the menu to the end | "How to start" on the tasks page |
 | `<exam>/<task>` | The solution of that task, step by step | The solution of the task on the site |
 
 ## Record a video
@@ -25,15 +25,13 @@ The login stays in the settings of your user, outside this folder. The machines 
 
 After the recording, the program runs the checks of the task. If one fails, it does not save the video. Still watch it before you publish it.
 
-The GIF of the README comes from the same video:
-
-```bash
-ffmpeg -y -i videos/upload/seatrials/tour.*.mp4 -vf "fps=8,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" docs/images/tour.gif
-```
-
 ## Write a tape
 
-Put the file in the folder of its exam, as in `tasks/`, and name it after the task. A task that is in more than one exam has only one video. Follow its `solution.md`, and start it with `# task: <name>`: the program prepares the task before it records. The commands are the ones of [VHS](https://github.com/charmbracelet/vhs#vhs-command-reference). The size and the colours are in `settings.tape`.
+Put the file in the folder of its exam, as in `tasks/`, and name it after the task. A task that is in more than one exam has only one video. Follow its `solution.md`, and start it with `# task: <name>`: the program prepares the task before it records. It also adds the start and the end of the video in the tool: the text of the task, a shell in `lab-cp`, and the checks at the end. The tape has only the commands in between.
+
+To go to another machine, write `# node: lab-w1`: the video leaves the shell and opens the other one from the task. `# node: lab-w1 join.txt` also takes that file there, out of the video.
+
+The commands are the ones of [VHS](https://github.com/charmbracelet/vhs#vhs-command-reference). The size and the colours are in `settings.tape`.
 
 A caption is two comments before the command where it starts. It stays until the next one:
 

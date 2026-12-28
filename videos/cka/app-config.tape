@@ -3,10 +3,6 @@
 
 # en: 1. Create the Secret
 # pt: 1. Cria o Secret
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k create secret generic api-secret -n shop --from-literal=token=s3a-trials-42"
 Enter

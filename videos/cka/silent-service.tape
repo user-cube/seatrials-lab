@@ -3,10 +3,6 @@
 
 # en: 1. The Service orders does not answer, but it has the address of its Pod
 # pt: 1. O Service orders não responde, mas tem o endereço do Pod
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k exec -n shop deploy/web -- wget -qO- -T 3 orders"
 Enter

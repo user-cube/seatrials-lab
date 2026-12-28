@@ -29,6 +29,71 @@ ENV = {**os.environ, "SEATRIALS_HOME": HOME, "SEATRIALS_NO_UPDATE_CHECK": "1"}
 PROMPT = r'''grep -q SEATRIALS_VIDEO ~/.bashrc || printf '%s\n' 'PS1="${PS1//\\u/user}" # SEATRIALS_VIDEO' >> ~/.bashrc'''
 
 
+# The video of a task starts and ends in the tool: the text of the task, a shell
+# in the first machine, and the checks. The tape has only what is in between.
+OPEN = """Type "o"
+Sleep 1.2s
+Type "{number}"
+Sleep 300ms
+Hide
+Wait /user@{node}.*\\$$/
+Ctrl+L
+Sleep 400ms
+Show
+"""
+INTRO = """# en: This is the task. The O key opens a shell in a machine.
+# pt: Esta é a tarefa. A tecla O abre uma shell numa máquina.
+Hide
+Type "clear; seatrials view"
+Enter
+Wait+Screen /IN PROGRESS/
+Sleep 500ms
+Show
+Sleep 6s
+"""
+LEAVE = """Type "exit"
+Enter
+Wait+Screen /IN PROGRESS/
+Sleep 1s
+"""
+OUTRO = """
+# en: Back in the task, the C key checks the work: every check passes
+# pt: De volta à tarefa, a tecla C verifica o trabalho: está tudo certo
+""" + LEAVE + """Type "c"
+Wait+Screen /SOLVED/
+Sleep 5s
+"""
+# Takes a file from the machine to the next one, out of the video.
+COPY = """Hide
+Type "q"
+Wait />$/
+Type@1ms `J=$(seatrials ssh {other} -- cat {file} | tr -d '\\r'); seatrials ssh {node} -- sh -c "echo '$J' > {file}"; clear; seatrials view`
+Enter
+Sleep 1s
+Wait+Screen /IN PROGRESS/
+Sleep 300ms
+Show
+"""
+NODES = ("lab-cp", "lab-w1")
+
+
+def shell(node):
+    return OPEN.format(number=NODES.index(node) + 1, node=node)
+
+
+def in_the_tool(text):
+    """Puts the start and the end of the tool around the commands of a task.
+
+    "# node: lab-w1" goes to that machine, and "# node: lab-w1 join.txt" takes a file there.
+    """
+    def move(m):
+        node, file = m[1], m[2]
+        copy = COPY.format(node=node, other=NODES[1 - NODES.index(node)], file=file) if file else ""
+        return LEAVE + copy + shell(node)
+
+    return INTRO + shell(NODES[0]) + re.sub(r"^# node: (\S+)(?: (\S+))?\n", move, text, flags=re.M) + OUTRO
+
+
 def seatrials(*args, check=True):
     return subprocess.run(["seatrials", *args], env=ENV, stdin=subprocess.DEVNULL, check=check,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -98,7 +163,8 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     name, out = sys.argv[1], Path(sys.argv[2]).expanduser().resolve()
-    task, commands, captions = parse((HERE / f"{name}.tape").read_text())
+    text = (HERE / f"{name}.tape").read_text()
+    task, commands, captions = parse(in_the_tool(text) if re.search(r"^# task: ", text, re.M) else text)
     # "cka/node-not-ready" goes to the folder "cka" of the output too.
     full, versions = name, out / "versions.json"
     out, name = (out / name).parent, Path(name).name

@@ -3,10 +3,6 @@
 
 # en: 1. The Service has no endpoints. Compare its selector with the Pods.
 # pt: 1. O Service não tem endpoints. Compara o selector com os Pods.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get endpointslices -n shop"
 Enter

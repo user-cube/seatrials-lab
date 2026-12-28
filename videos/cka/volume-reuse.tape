@@ -3,10 +3,6 @@
 
 # en: 1. The volume is Released: it still remembers the old claim
 # pt: 1. O volume está Released: ainda se lembra do pedido antigo
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pv ledger-pv | cut -c1-100"
 Enter

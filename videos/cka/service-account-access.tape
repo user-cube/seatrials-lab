@@ -3,10 +3,6 @@
 
 # en: 1. Create the ServiceAccount in ci
 # pt: 1. Cria a ServiceAccount no ci
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k create serviceaccount deployer -n ci"
 Enter
