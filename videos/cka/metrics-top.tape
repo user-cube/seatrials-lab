@@ -3,10 +3,6 @@
 
 # en: 1. kubectl top does not work. Look at the metrics-server.
 # pt: 1. O kubectl top não funciona. Olha para o metrics-server.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k top nodes"
 Enter

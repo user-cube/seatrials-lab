@@ -3,10 +3,6 @@
 
 # en: 1. Create the first node, with a common address for all the API servers
 # pt: 1. Cria o primeiro nó, com um endereço comum para todos os API servers
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "sudo kubeadm init --control-plane-endpoint=k8s-api.lab:6443 --upload-certs --apiserver-advertise-address=10.110.0.11 --pod-network-cidr=10.244.0.0/16 2>&1 | tee init.txt | tail -19"
 Enter
@@ -52,22 +48,7 @@ Wait@600s /\$$/
 Sleep 300ms
 Show
 Sleep 300ms
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Hide
-Type@1ms `J=$(seatrials ssh lab-cp -- cat join.txt | tr -d '\r'); seatrials ssh lab-w1 -- sh -c "echo '$J' > join.txt"; clear`
-Enter
-Sleep 1s
-Wait@60s />$/
-Sleep 300ms
-Show
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1 join.txt
 Sleep 600ms
 
 # en: 3. Run it on lab-w1, with the address of this node at the end
@@ -84,15 +65,7 @@ Wait@900s /\$$/
 Sleep 300ms
 Show
 Sleep 3s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Hide
 Type@1ms 'until [ "$(kubectl get nodes --no-headers | grep -cw Ready)" = 2 ] && [ "$(kubectl get pods -n kube-system -l tier=control-plane --no-headers | grep -c 1/1)" = 8 ]; do sleep 3; done; clear'

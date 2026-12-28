@@ -3,10 +3,6 @@
 
 # en: 1. The client does not reach api. Try it without the Service too.
 # pt: 1. O client não chega ao api. Experimenta também sem o Service.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pods -n shop -o wide | cut -c1-90"
 Enter
@@ -35,15 +31,7 @@ Type "sysctl net.ipv4.ip_forward"
 Enter
 Wait /\$$/
 Sleep 3s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 Type "sysctl net.ipv4.ip_forward"
 Enter
@@ -87,15 +75,7 @@ Type "sysctl net.ipv4.ip_forward"
 Enter
 Wait /\$$/
 Sleep 2s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Hide
 Type@1ms "sleep 3; clear"

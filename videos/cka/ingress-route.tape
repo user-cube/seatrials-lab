@@ -3,10 +3,6 @@
 
 # en: 1. Look at the class, the Services and the certificate
 # pt: 1. Vê a classe, os Services e o certificado
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get ingressclass"
 Enter

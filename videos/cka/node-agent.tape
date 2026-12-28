@@ -3,10 +3,6 @@
 
 # en: 1. The control plane has a taint, so the Pods need a toleration
 # pt: 1. O control plane tem um taint, por isso os Pods precisam de uma toleration
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k describe nodes | grep -E '^Name:|^Taints:'"
 Enter

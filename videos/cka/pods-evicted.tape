@@ -3,10 +3,6 @@
 
 # en: 1. The node evicts the Pods, and the new ones stay Pending
 # pt: 1. O nó expulsa os Pods, e os novos ficam Pending
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pods -n shop"
 Enter
@@ -20,15 +16,7 @@ Sleep 1s
 # en: 2. The node says that it has no memory left. Is it true?
 # pt: 2. O nó diz que não tem memória livre. Será verdade?
 Sleep 4s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 Type "free -h"
 Enter
@@ -71,15 +59,7 @@ Type "sudo systemctl restart kubelet"
 Enter
 Wait /\$$/
 Sleep 1.5s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Hide
 Type@1ms 'until [ "$(kubectl get deploy web -n shop -o jsonpath={.status.readyReplicas})" = 2 ]; do sleep 2; done; clear'

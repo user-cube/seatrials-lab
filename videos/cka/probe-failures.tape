@@ -3,10 +3,6 @@
 
 # en: 1. The Service does not answer. Look at its Pods.
 # pt: 1. O Service não responde. Olha para os Pods dele.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k exec -n shop deploy/client -- wget -qO- -T 2 web"
 Enter

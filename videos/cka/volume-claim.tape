@@ -3,10 +3,6 @@
 
 # en: 1. Compare the volume with the claim
 # pt: 1. Compara o volume com o pedido
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pv site-pv | cut -c1-100"
 Enter

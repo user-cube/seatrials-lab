@@ -3,10 +3,6 @@
 
 # en: 1. Ask why the Pods wait
 # pt: 1. Pergunta porque é que os Pods esperam
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pods -n batch"
 Enter

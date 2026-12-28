@@ -3,10 +3,6 @@
 
 # en: 1. The Pods wait for a claim, and there is no driver for NFS
 # pt: 1. Os Pods esperam por um pedido, e não há driver para NFS
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get pods -n web"
 Enter

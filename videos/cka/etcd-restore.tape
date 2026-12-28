@@ -3,10 +3,6 @@
 
 # en: 1. The namespace shop is gone. Find how etcd runs.
 # pt: 1. O namespace shop desapareceu. Descobre como corre o etcd.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get namespace shop"
 Enter
@@ -95,29 +91,13 @@ Type "sudo systemctl restart kubelet"
 Enter
 Wait /\$$/
 Sleep 1s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-w1"
-Enter
-Wait+Screen /user@lab-w1/
+# node: lab-w1
 Sleep 600ms
 Type "sudo systemctl restart kubelet"
 Enter
 Wait /\$$/
 Sleep 1s
-Type "exit"
-Enter
-Wait />$/
-Sleep 500ms
-Type "clear"
-Enter
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
+# node: lab-cp
 Sleep 600ms
 Hide
 Type@1ms 'until [ "$(kubectl get deploy web -n shop -o jsonpath={.status.readyReplicas} 2> /dev/null)" = 2 ]; do sleep 2; done; sleep 15; clear'

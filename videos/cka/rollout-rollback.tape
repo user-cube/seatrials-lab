@@ -3,10 +3,6 @@
 
 # en: 1. The update does not finish. See why.
 # pt: 1. A atualização não acaba. Vê porquê.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k rollout status deployment/web -n shop --timeout=5s"
 Enter

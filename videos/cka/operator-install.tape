@@ -3,10 +3,6 @@
 
 # en: 1. Look at the manifests. The operator watches the wrong namespace.
 # pt: 1. Vê os manifestos. O operador vigia o namespace errado.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "ls /opt/website-operator"
 Enter

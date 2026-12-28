@@ -3,10 +3,6 @@
 
 # en: 1. CoreDNS answers the questions of the Pods. It has no Pods itself.
 # pt: 1. O CoreDNS responde às perguntas dos Pods. Ele próprio não tem Pods.
-Sleep 500ms
-Type "seatrials ssh lab-cp"
-Enter
-Wait+Screen /user@lab-cp/
 Sleep 600ms
 Type "k get deployment coredns -n kube-system"
 Enter
