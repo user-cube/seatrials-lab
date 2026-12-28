@@ -17,7 +17,7 @@ Sleep 4s
 # pt: 2. Para CreateContainerConfigError, lê os eventos dos Pods do api
 Type "k describe pod -n shop -l app=api --show-events | grep -m1 'Error: '"
 Enter
-Wait+Screen /find key/
+Wait /\$$/
 Sleep 4s
 
 # en: The ConfigMap has database_host, and the Deployment asks for db_host

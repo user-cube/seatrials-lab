@@ -28,7 +28,7 @@ After the recording, the program runs the checks of the task. If one fails, it d
 The GIF of the README comes from the same video:
 
 ```bash
-ffmpeg -y -i videos/upload/seatrials/tour.*.mp4 -vf "fps=8,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" docs/images/tour.gif
+ffmpeg -y -i videos/upload/seatrials/tour.*.mp4 -vf "fps=8,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" docs/images/tour.gif
 ```
 
 ## Write a tape

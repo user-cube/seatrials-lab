@@ -44,7 +44,7 @@ Sleep 3s
 # pt: 3. Volta a parar depois de cada arranque. O log diz porquê.
 Type "sudo journalctl -u kubelet -o cat | grep failed | tail -1"
 Enter
-Wait+Screen /ca-cert.crt/
+Wait /\$$/
 Sleep 4.5s
 Type "ls /etc/kubernetes/pki"
 Enter

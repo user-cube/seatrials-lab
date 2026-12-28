@@ -13,7 +13,7 @@ kubectl describe pod -n batch -l app=report --show-events
 
 With more than one Pod, `kubectl describe` hides the events, unless you add `--show-events`.
 
-The event `FailedScheduling` lists why each node was refused: `untolerated taint {dedicated: reports}`, `Insufficient cpu`, and the taint of the control plane.
+The event `FailedScheduling` says `2 node(s) had untolerated taint(s)`: the one of `lab-w1`, and the one of the control plane. It does not speak of the CPU, because the scheduler only gives the first reason for each node. After you add the toleration alone, it says `Insufficient cpu`.
 
 ## 2. Look at the node
 
