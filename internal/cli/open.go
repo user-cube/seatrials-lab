@@ -169,7 +169,7 @@ func deleteOpen(ctx context.Context, l *lab.Lab, yes bool) error {
 			return err
 		}
 	}
-	return live(ctx, l, "Deleting your open lab", false, l.OpenDelete)
+	return finished(live(ctx, l, "Deleting your open lab", false, l.OpenDelete), "Your open lab is deleted.")
 }
 
 // saves reads the names of the saves, in order, and the state.
@@ -253,7 +253,8 @@ func forgetSave(ctx context.Context, l *lab.Lab, name string, yes bool) error {
 			return err
 		}
 	}
-	return live(ctx, l, "Deleting the save", false, func(ctx context.Context) error { return l.OpenForget(ctx, name) })
+	err = live(ctx, l, "Deleting the save", false, func(ctx context.Context) error { return l.OpenForget(ctx, name) })
+	return finished(err, "The save "+name+" is deleted.")
 }
 
 // shape describes an open lab, such as "3 masters, 1 worker".

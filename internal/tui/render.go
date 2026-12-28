@@ -233,17 +233,36 @@ func Results(a *state.Attempt, width int) string {
 // results renders each check. The hint shows when the task is solved.
 func results(a *state.Attempt, width int, hint string) string {
 	var b strings.Builder
-	passed := writeChecks(&b, a.Results)
-	if passed == len(a.Results) {
+	passed := 0
+	for _, r := range a.Results {
+		if r.Passed {
+			passed++
+		}
+	}
+	got, total := state.Score(a.Results)
+	fmt.Fprintf(&b, "%s\n%s\n\n", scoreColor(got, total).Bold(true).Render(
+		fmt.Sprintf("%d of %d checks passed · %d of %d points", passed, len(a.Results), got, total)),
+		faint.Render("Checks compare the lab's current state with the expected result."))
+	if passed == len(a.Results) && len(a.Results) > 0 {
 		took := ""
 		if a.FinishedAt != nil {
 			took = " in " + duration(a.Elapsed(*a.FinishedAt))
 		}
-		fmt.Fprintf(&b, "\n%s\n%s", green.Bold(true).Render("Task solved"+took),
+		fmt.Fprintf(&b, "%s\n%s\n\n", green.Bold(true).Render("Task solved"+took),
 			faint.Render(hint))
-	} else {
-		fmt.Fprintf(&b, "\n%s", yellow.Render(fmt.Sprintf("%d of %d checks passed. ", passed, len(a.Results)))+
-			faint.Render("Some changes need up to 1 minute to show."))
+	}
+	// Keep failed checks first, so the next fix is visible before successes.
+	for _, success := range []bool{false, true} {
+		var group []state.Result
+		for _, r := range a.Results {
+			if r.Passed == success {
+				group = append(group, r)
+			}
+		}
+		writeChecks(&b, group)
+	}
+	if passed < len(a.Results) {
+		fmt.Fprintf(&b, "\n%s", faint.Render("Some changes need up to 1 minute to show."))
 	}
 	return box(width).Render(b.String()) + "\n"
 }
@@ -416,10 +435,13 @@ func details(t *task.Task, best map[string]state.Best, current string, width int
 	return lipgloss.NewStyle().Width(width).Render(out)
 }
 
+// Release is a newer version of the tool, and the command that installs it.
+type Release struct{ Version, Command string }
+
 // NewVersion says that there is a newer release, and how to get it.
-func NewVersion(latest, current, command string) string {
-	return fmt.Sprintf("\n  %s %s\n  %s\n\n", yellow.Bold(true).Render("Version "+latest+" is available."),
-		faint.Render("You have "+current+". Update with:"), command)
+func NewVersion(r Release, current string) string {
+	return fmt.Sprintf("\n  %s %s\n  %s\n\n", yellow.Bold(true).Render("Version "+r.Version+" is available."),
+		faint.Render("You have "+current+". Update with:"), r.Command)
 }
 
 // duration is a clock time, such as 04:30.

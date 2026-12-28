@@ -43,7 +43,7 @@ func TestViewFollowsTheStateFile(t *testing.T) {
 	}
 	save()
 	s := screen(tick(start.Add(65 * time.Second)))
-	for _, want := range []string{"Demo task", "Do the thing.", "01:05 of 10:00", "10%", "none run yet", "IN PROGRESS"} {
+	for _, want := range []string{"Demo task", "Do the thing.", "01:05 / 10:00", "none run yet", "IN PROGRESS"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q is missing in:\n%s", want, s)
 		}
@@ -216,17 +216,22 @@ func TestSolutionInsideTheView(t *testing.T) {
 
 	send(tea.WindowSizeMsg{Width: 80, Height: 30})
 	s := press('s')
-	expect("before a check", s, false)
-	if !strings.Contains(s, "opens after your first check") {
-		t.Errorf("the tab does not say when it opens:\n%s", s)
+	expect("before a check, asking", s, false)
+	if !strings.Contains(s, "Show the first step?") || !strings.Contains(s, "You have not checked your work yet") {
+		t.Errorf("no question before a check:\n%s", s)
 	}
+	expect("before a check, no", press('n'), false)
+	press('s')
+	expect("before a check, yes", press('y'), true)
+	press('s')
+	m.revealed = false
 
 	attempt.Record([]state.Result{{Name: "It works", Points: 5}}, time.Now())
 	save()
 	send(doneMsg{})
 	s = press('s')
 	expect("unsolved, asking", s, false)
-	if !strings.Contains(s, "Show the first step?") {
+	if !strings.Contains(s, "Show the first step?") || strings.Contains(s, "You have not checked") {
 		t.Errorf("no question:\n%s", s)
 	}
 	expect("answer no", press('n'), false)
@@ -542,6 +547,10 @@ func TestChecksNextToTheTask(t *testing.T) {
 	both("many checks", send(tick(time.Now())), "Do it.", "Press 2 to see all of them.", true)
 
 	width = 120
+	both("an intermediate terminal", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "One more", true)
+	both("hide the panel", press('p'), "Do it.", "One more", false)
+	both("show the panel", press('p'), "Do it.", "One more", true)
+	width = 100
 	both("a narrow terminal", send(tea.WindowSizeMsg{Width: width, Height: height}), "Do it.", "One more", false)
 }
 

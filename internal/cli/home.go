@@ -27,7 +27,7 @@ func home(cmd *cobra.Command) error {
 		if err != nil {
 			return err
 		}
-		choice, err = tui.Home(cmd.Context(), exams, l.Tasks, st, choice)
+		choice, err = tui.Home(cmd.Context(), exams, l.Tasks, st, choice, func() *tui.Release { return newerRelease(cmd.Context()) })
 		if err != nil || choice == nil {
 			return err
 		}

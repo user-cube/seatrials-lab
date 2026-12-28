@@ -177,7 +177,7 @@ var (
 	stepOpenVMs  = progress.Step{ID: "open-vms", Estimate: 20 * time.Second}
 	stepOpenInit = progress.Step{ID: "open-init", Title: "Create the cluster", Estimate: 40 * time.Second}
 	stepTools    = progress.Step{ID: "open-tools", Estimate: 60 * time.Second}
-	stepOpenWait = progress.Step{ID: "open-wait", Title: "Wait for the cluster", Estimate: 40 * time.Second}
+	stepOpenWait = progress.Step{ID: "open-wait", Title: "Wait for the cluster", Estimate: 40 * time.Second, Containers: true}
 )
 
 // of gives a step its own time for each size of the lab.

@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
@@ -67,7 +69,7 @@ func TestHome(t *testing.T) {
 		}
 	}
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	shows(30, "In progress", "▌ a ", "ONE · 05:0", "of 08:00", "1 of 2  First exam", "0 of 1  Second exam",
+	shows(30, "Continue", "▌ a ", "ONE · 05:0", "of 08:00", "1/2 solved", "First exam", "0/1 solved", "Second exam",
 		"Experimental exams", "3 masters, 1 worker", "Surprise fault", "enter continue")
 
 	// Each row shows when it is selected, also in a small terminal.
@@ -93,5 +95,172 @@ func TestHome(t *testing.T) {
 	m = newHome(exams, all, st, nil)
 	if cmd := press(tea.KeyEscape); cmd == nil || m.(homeModel).chosen || m.(homeModel).closed {
 		t.Error("esc does not close the screen")
+	}
+}
+
+func TestHomeLayout(t *testing.T) {
+	e := &task.Exam{ID: "cka", Name: "CKA", Title: "Certified Kubernetes Administrator"}
+	early := &task.Exam{ID: "cks", Name: "CKS", Title: "Certified Kubernetes Security Specialist", Experimental: true}
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	all := []*task.Task{{ID: "deploy", Title: "Troubleshoot a deployment with a very long title that must not overflow the terminal", Exam: e, Minutes: 15}}
+	st := &state.State{Tutorial: true, Lab: "cluster", Task: &state.Attempt{
+		ID: "deploy", Exam: "cka", StartedAt: now.Add(-6*time.Minute - 42*time.Second), CheckedAt: &now,
+		Results: []state.Result{{Passed: true}, {Passed: true}, {}},
+	}}
+	for _, dark := range []bool{false, true} {
+		for _, size := range [][2]int{{24, 8}, {40, 8}, {60, 19}, {80, 24}, {100, 30}, {116, 24}, {150, 40}} {
+			m := newHome([]*task.Exam{e, early}, all, st, nil)
+			m.now, m.dark = now, dark
+			update, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = update.(homeModel)
+			for range len(m.choices()) {
+				out := ansi.Strip(m.View().Content)
+				if h := lipgloss.Height(out); h != size[1] {
+					t.Errorf("size %v: height %d", size, h)
+				}
+				for _, line := range strings.Split(out, "\n") {
+					if w := lipgloss.Width(line); w > size[0] {
+						t.Errorf("size %v: line width %d: %q", size, w, line)
+					}
+				}
+				if !strings.Contains(out, "▌") {
+					t.Errorf("size %v: focused row is not visible", size)
+				}
+				if size[0] >= 116 && !strings.Contains(out, "SESSION PREVIEW") {
+					t.Errorf("size %v: preview is missing", size)
+				}
+				update, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+				m = update.(homeModel)
+			}
+		}
+	}
+	m := newHome([]*task.Exam{e, early}, all, st, nil)
+	m.now = now
+	update, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	out := ansi.Strip(update.View().Content)
+	for _, want := range []string{"Troubleshoot a deployment", "06:42 of 15:00", "2/3 checks passed", "seatrials view"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in:\n%s", want, out)
+		}
+	}
+
+	st.Exam = &state.Exam{ID: "cka", Minutes: 60, At: 1, Tasks: make([]state.ExamTask, 3), Waiting: true}
+	m = newHome([]*task.Exam{e, early}, all, st, nil)
+	m.now, m.width, m.height = now, 120, 30
+	m.layout()
+	out = ansi.Strip(m.View().Content)
+	for _, want := range []string{"CKA mock exam", "task 2 of 3", "the clock is stopped", "seatrials cka --exam"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("mock resume: %q is missing in:\n%s", want, out)
+		}
+	}
+}
+
+func TestHomeBrand(t *testing.T) {
+	mark := brandMark()
+	if ansi.Strip(mark[0]) != "  ███  " || ansi.Strip(mark[1]) != "███ ███" {
+		t.Fatal("brand must have one container above two others")
+	}
+	for _, row := range mark {
+		if lipgloss.Width(row) != 7 {
+			t.Fatal("brand rows must have the same width")
+		}
+	}
+	e := &task.Exam{ID: "cka", Name: "CKA", Title: "Kubernetes Administrator"}
+	for _, theme := range themeIDs() {
+		for _, size := range [][2]int{{24, 8}, {40, 24}, {59, 24}, {60, 14}, {60, 15}, {80, 24}, {120, 30}} {
+			m := newHome([]*task.Exam{e}, nil, &state.State{Tutorial: true}, nil)
+			m.width, m.height = size[0], size[1]
+			wrapped := appearanceModel{inner: m, theme: theme, saved: theme, width: size[0], height: size[1]}
+			wrapped.syncTheme()
+			out := wrapped.View().Content
+			plain := ansi.Strip(out)
+			wantMark := size[0] >= 60 && size[1] >= 15
+			if strings.Contains(plain, "███ ███") != wantMark {
+				t.Errorf("%s %v: unexpected logo visibility", theme, size)
+			}
+			if !strings.Contains(plain, "Sea Trials") || lipgloss.Height(plain) != size[1] {
+				t.Errorf("%s %v: branding changed title or screen height", theme, size)
+			}
+			for _, line := range strings.Split(plain, "\n") {
+				if lipgloss.Width(line) > size[0] {
+					t.Errorf("%s %v: header overflows", theme, size)
+				}
+			}
+			if wantMark {
+				// A theme puts its own colours back after each block.
+				out = regexp.MustCompile(`0;38;2;\d+;\d+;\d+;48;2;\d+;\d+;\d+m`).ReplaceAllString(out, "m")
+				for _, row := range mark {
+					if !strings.Contains(out, row) {
+						t.Errorf("%s: logo colours or spacing changed", theme)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The mark is at the same place in every screen, and hides in a small terminal.
+func TestBrandInEveryScreen(t *testing.T) {
+	e, tasks := finishedExam()
+	open, _ := examTest(t, false)
+	for _, size := range [][2]int{{40, 24}, {60, 14}, {60, 15}, {70, 24}, {124, 32}} {
+		width, height := size[0], size[1]
+		exam := open(width)
+		asking := model{asking: ViewLeave}
+		theme := appearanceModel{inner: newHome([]*task.Exam{tasks[0].Exam}, nil, &state.State{Tutorial: true}, nil), choosing: true, width: width, height: height}
+		for name, screen := range map[string]tea.Model{
+			"home": theme.inner, "tasks": newPick(tasks, &state.State{}), "open": newOpenModel(state.Open{Masters: 1}, 32),
+			"task": model{}, "confirmation": asking, "exam": exam, "results": newResults(e, tasks), "themes": theme,
+		} {
+			next, _ := screen.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			out := ansi.Strip(next.View().Content)
+			lines := strings.Split(out, "\n")
+			want := width >= 60 && height >= 15
+			if got := strings.Contains(lines[0], "███") && strings.Contains(lines[1], "███ ███"); got != want {
+				t.Errorf("%s %v: mark = %v, want %v\n%s", name, size, got, want, out)
+			}
+			for i, line := range lines[:len(lines)-1] {
+				if strings.HasPrefix(line, "▁▂▃▂▁▂▃▂▁▂▃▂▁▂▃▂▁▂▃▂▁▂▃▂▁▂▃▂") && height >= 20 && strings.TrimSpace(lines[i+1]) != "" {
+					t.Errorf("%s %v: no space under the waves\n%s", name, size, out)
+				}
+			}
+			if len(lines) != height {
+				t.Errorf("%s %v: %d lines", name, size, len(lines))
+			}
+			for _, line := range lines {
+				if lipgloss.Width(line) > width {
+					t.Errorf("%s %v: overflow %q", name, size, line)
+				}
+			}
+		}
+	}
+}
+
+func TestHomeSaysThereIsANewerVersion(t *testing.T) {
+	exams, all := []*task.Exam{{ID: "cka", Name: "CKA", Title: "Administrator"}}, []*task.Task{{ID: "a", Exam: &task.Exam{ID: "cka"}}}
+	brew := Release{"2.10.0", "brew upgrade user-cube/tap/seatrials"}
+	for _, size := range [][2]int{{30, 10}, {40, 14}, {60, 15}, {80, 24}, {124, 32}} {
+		var m tea.Model = newHome(exams, all, &state.State{}, nil)
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m, _ = m.Update(releaseMsg{nil})
+		before := ansi.Strip(m.View().Content)
+		if strings.Contains(before, "is available") {
+			t.Errorf("%v: a note without a newer version", size)
+		}
+		m, _ = m.Update(releaseMsg{&brew})
+		after := ansi.Strip(m.View().Content)
+		if !strings.Contains(after, "2.10.0") || size[0] >= 80 && !strings.Contains(after, brew.Command) {
+			t.Errorf("%v: no note:\n%s", size, after)
+		}
+		// The menu does not move when the answer arrives.
+		if strings.Count(after, "\n") != strings.Count(before, "\n") {
+			t.Errorf("%v: the note moves the menu", size)
+		}
+		for _, line := range strings.Split(after, "\n") {
+			if ansi.StringWidth(line) > size[0] {
+				t.Errorf("%v: too wide: %q", size, line)
+			}
+		}
 	}
 }

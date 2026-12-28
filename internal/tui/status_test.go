@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"charm.land/lipgloss/v2"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,24 @@ func TestStatus(t *testing.T) {
 		for _, bad := range c.no {
 			if strings.Contains(out, bad) {
 				t.Errorf("%s: %q shows in:\n%s", name, bad, out)
+			}
+		}
+	}
+}
+
+func TestStatusSectionsAndNarrowOutput(t *testing.T) {
+	x := &task.Task{ID: "demo", Title: "Repair a workload with a long descriptive title", Minutes: 10, Exam: &task.Exam{ID: "cka", Name: "CKA"}}
+	st := &state.State{Task: &state.Attempt{ID: "demo", StartedAt: time.Now()}}
+	for _, width := range []int{40, 60, 80, 100} {
+		out := ansi.Strip(Status(st, x, lab.Machines{}, width, time.Now()))
+		for _, want := range []string{"Current session", "Virtual machines", "Next actions", "seatrials view"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%d: missing %q", width, want)
+			}
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if lipgloss.Width(line) > width {
+				t.Errorf("%d: line overflows: %q", width, line)
 			}
 		}
 	}

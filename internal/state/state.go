@@ -34,6 +34,8 @@ type State struct {
 	Tutorial bool `json:"tutorial,omitempty"`
 	// Seconds is how long each step of the setup took the last time.
 	Seconds map[string]float64 `json:"seconds,omitempty"`
+	// Containers is how many containers each step waited for the last time.
+	Containers map[string]int `json:"containers,omitempty"`
 }
 
 // New is true until the user does something with the tasks.

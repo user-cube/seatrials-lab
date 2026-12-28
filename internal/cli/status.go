@@ -12,6 +12,8 @@ import (
 func statusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "status", Short: "Show your task, the time and the machines that run", Args: cobra.NoArgs,
+		Long:    "Show the current task or mock exam, virtual machines and suggested next commands.\n\nThis command does not start, stop or delete machines.",
+		Example: "  seatrials status",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			l, err := newLab()
 			if err != nil {

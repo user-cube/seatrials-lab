@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/progress"
 	"github.com/user-cube/seatrials-lab/internal/state"
@@ -57,11 +58,13 @@ type ViewOptions struct {
 }
 
 type model struct {
-	store    state.Store
-	find     func(*state.Attempt) (*task.Task, error)
-	nextTask func(*state.State) *task.Task
-	back     bool
-	style    string
+	store            state.Store
+	find             func(*state.Attempt) (*task.Task, error)
+	nextTask         func(*state.State) *task.Task
+	back             bool
+	style            string
+	appearance       appearance
+	hideChecks, help bool
 
 	now     time.Time
 	task    *task.Task
@@ -83,6 +86,7 @@ type model struct {
 	done, total int
 	checkErr    error
 	frame       int
+	sailed      float64 // the place of the ship during a check
 
 	tab int
 	// offsets is how far down the user was in each tab.
@@ -90,6 +94,8 @@ type model struct {
 	// asking is the question on the screen, if there is one: ViewNext,
 	// ViewAgain, ViewLeave, askSolution or askNode.
 	asking string
+	// yes is true while the button that accepts is the chosen one.
+	yes bool
 	// revealed is true after the user asks for the solution of a task that is
 	// not solved, so there is only one question.
 	revealed bool
@@ -158,8 +164,14 @@ func View(ctx context.Context, o ViewOptions) (action string, next *task.Task, e
 	if m.solved() {
 		m.tab = tabChecks // with the next task
 	}
-	p = tea.NewProgram(m, tea.WithContext(ctx))
+	p, err = themedProgram(m, tea.WithContext(ctx))
+	if err != nil {
+		return "", nil, err
+	}
 	end, err := p.Run()
+	if wrapped, ok := end.(appearanceModel); ok {
+		end = wrapped.inner
+	}
 	// Closing the view stops a check that is still running.
 	cancel()
 	running.Wait()
@@ -240,6 +252,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.frame++
+		m.sailed = glide(m.sailed, float64(m.done)/float64(max(1, m.total)), 20)
+		if m.tab == tabChecks {
+			m.layout() // the ship moves
+		}
 		return m, nextFrame()
 	case countMsg:
 		m.done, m.total = msg.done, msg.total
@@ -279,8 +295,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if question := m.asking; question != "" {
-			m.asking = ""
 			if question == askNode {
+				m.asking = ""
 				for i, node := range m.nodes {
 					if msg.String() == fmt.Sprint(i+1) {
 						return m, func() tea.Msg {
@@ -291,7 +307,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if msg.String() != "y" {
+			done, accepted := answer(msg.String(), &m.yes)
+			if !done {
+				return m, nil
+			}
+			if m.asking = ""; !accepted {
 				return m, nil
 			}
 			if question == askSolution {
@@ -302,7 +322,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.action = question
 			return m, tea.Quit
 		}
+		if m.help {
+			m.help = false
+			m.layout()
+			return m, nil
+		}
 		switch msg.String() {
+		case "?":
+			m.help = true
+			m.layout()
+			return m, nil
+		case "p":
+			m.hideChecks = !m.hideChecks
+			m.layout()
+			return m, nil
 		case "1", "2", "3", "4":
 			m.choose(int(msg.String()[0] - '1'))
 			return m, nil
@@ -356,7 +389,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.checking || m.task == nil {
 				return m, nil
 			}
-			m.checking, m.checkErr, m.done, m.total = true, nil, 0, len(m.task.Checks)
+			m.checking, m.checkErr, m.done, m.total, m.sailed = true, nil, 0, len(m.task.Checks), 0
 			m.check()
 			return m, nextFrame()
 		case "g", "home":
@@ -376,16 +409,11 @@ func (m model) solved() bool {
 	return m.task != nil && m.attempt != nil && m.attempt.FinishedAt != nil
 }
 
-// canShowSolution is true after the first check.
-func (m model) canShowSolution() bool {
-	return m.task != nil && m.attempt != nil && m.attempt.CheckedAt != nil && !m.checking
-}
-
 // choose opens a tab. The solution of a task that is not solved asks first.
 func (m *model) choose(tab int) {
 	switch {
 	case m.task == nil || tab == m.tab:
-	case tab == tabSolution && m.canShowSolution() && !m.solved() && !m.revealed:
+	case tab == tabSolution && !m.solved() && !m.revealed:
 		m.asking = askSolution
 	default:
 		m.show(tab)
@@ -394,7 +422,7 @@ func (m *model) choose(tab int) {
 
 // stepsLeft is the number of steps of the solution that do not show yet.
 func (m model) stepsLeft() int {
-	if m.task == nil || m.solved() || !m.canShowSolution() {
+	if m.task == nil || m.solved() {
 		return 0
 	}
 	return max(0, len(solutionSteps(m.task.Explanation))-m.steps)
@@ -415,7 +443,7 @@ func (m model) solution(steps int) string {
 		parts[0] = withoutAnswer(parts[0])
 	}
 	parts = parts[:min(len(parts), steps)]
-	return Markdown(strings.Join(parts, ""), m.style, m.width)
+	return Markdown(strings.Join(parts, ""), m.style, m.bodyWidth())
 }
 
 // toggle opens a tab, or goes back to the task from it.
@@ -448,7 +476,7 @@ func (m *model) layout() {
 		return
 	}
 	m.body.SetWidth(m.bodyWidth())
-	m.body.SetHeight(max(1, m.height-headerLines-5-strings.Count(m.coach(), "\n")))
+	m.body.SetHeight(max(1, m.height-taskHeaderLines-4-seaGap(m.width, m.height)-strings.Count(m.coach(), "\n")))
 	offset := m.body.YOffset()
 	m.body.SetContent(m.content())
 	m.body.SetYOffset(offset)
@@ -457,17 +485,16 @@ func (m *model) layout() {
 // sideWidth is the space for the checks next to the open tab. It is 0 when the
 // terminal is not wide enough, or when the tab has the checks already.
 func (m model) sideWidth() int {
-	const gap, least = 3, 40
-	if left := m.width - maxWidth - gap; m.task != nil && m.err == nil && m.tab != tabChecks && left >= least {
-		return min(left, 70)
+	if m.task != nil && m.err == nil && m.tab != tabChecks && !m.hideChecks && !m.help && m.width >= 110 && m.height >= 18 {
+		return min(60, max(36, m.width/3))
 	}
 	return 0
 }
 
 // bodyWidth is the space for the open tab.
 func (m model) bodyWidth() int {
-	if m.sideWidth() > 0 {
-		return maxWidth
+	if side := m.sideWidth(); side > 0 {
+		return m.width - side - 3
 	}
 	return m.width
 }
@@ -484,6 +511,19 @@ func (m model) side() string {
 }
 
 func (m model) content() string {
+	if m.help {
+		return Markdown("## Keyboard shortcuts\n\n"+
+			"- `c` Check your work\n- `o` Open a node shell; use exit to return\n"+
+			"- `1`–`4` Choose a tab; Tab / Shift+Tab cycle tabs\n"+
+			"- `p` Show or hide the checks panel (wide terminals)\n"+
+			"- `s` Solution · `d` Documentation\n"+
+			"- Enter / Space: next solution step; `a`: reveal all steps\n"+
+			"- `n` Next task · `r` Repeat solved task\n"+
+			"- `x` Leave task and delete its machines (asks first)\n"+
+			"- ↑↓ / PgUp / PgDown: scroll · Home / End: top / bottom\n"+
+			"- `q` / Esc: close or go back; Ctrl+C: close all screens\n\n"+
+			"Press any key to return.", m.style, m.bodyWidth())
+	}
 	switch {
 	case m.err != nil:
 		return "  " + m.err.Error()
@@ -494,9 +534,6 @@ func (m model) content() string {
 	case tabChecks:
 		return m.checks(m.width)
 	case tabSolution:
-		if !m.canShowSolution() {
-			return "  The solution opens after your first check. Press " + cyan.Render("c") + " to check your work."
-		}
 		steps := m.steps
 		if m.solved() {
 			steps = len(solutionSteps(m.task.Explanation))
@@ -509,16 +546,36 @@ func (m model) content() string {
 		}
 		return out
 	case tabDocs:
-		return Docs(m.task.Exam, m.width)
+		return Docs(m.task.Exam, m.bodyWidth())
 	}
-	return Statement(m.task, m.style, m.width)
+	return Statement(m.task, m.style, m.bodyWidth())
+}
+
+// sailing shows a check that runs: the ship arrives with the last one.
+func (m model) sailing(width int) string {
+	text := bold.Render("Checking your work") + faint.Render(fmt.Sprintf(" · %d of %d", m.done, m.total))
+	sea := min(width-4, 40)
+	if load := load(5, 2, sea, false); load.trip(sea, false) >= leastTrip {
+		text = "\n" + strings.Join(sail(load, m.sailed, sea, m.frame, cyan), "\n") + "\n\n" + text
+	}
+	return box(width).Render(text) + "\n\n"
 }
 
 // checks renders the results, and what comes next when the task is solved.
 func (m model) checks(width int) string {
 	out := ""
+	if m.checking {
+		out = m.sailing(width)
+		if m.attempt.CheckedAt == nil {
+			return out
+		}
+	}
 	if m.checkErr != nil {
-		out = box(width).Render(red.Bold(true).Render("The check did not run")+"\n"+m.checkErr.Error()) + "\n\n"
+		out += box(width).Render(red.Bold(true).Render("The check did not run")+"\n"+m.checkErr.Error()+
+			"\n\nThis is a validation error, not a failed task check. Press c to retry.") + "\n\n"
+		if m.attempt.CheckedAt != nil {
+			out += box(width).Render(yellow.Render("Previous results — not updated by this run")) + "\n\n"
+		}
 	}
 	if m.attempt.CheckedAt == nil {
 		if out != "" {
@@ -547,10 +604,17 @@ func (m model) tabBar() string {
 		names[tabChecks] += fmt.Sprintf(" %d/%d", passed, len(m.attempt.Results))
 		style[tabChecks] = scoreColor(passed, len(m.attempt.Results))
 	}
-	if !m.canShowSolution() {
-		style[tabSolution] = faint
-	}
 	out := " "
+	if m.width < 55 {
+		names = [tabs]string{"1 Task", "2 Checks", "3 Sol.", "4 Docs"}
+	}
+	if m.width < 40 {
+		for i := range names {
+			if i != m.tab {
+				names[i] = fmt.Sprint(i + 1)
+			}
+		}
+	}
 	for i, name := range names {
 		s := style[i]
 		if i == m.tab {
@@ -561,13 +625,15 @@ func (m model) tabBar() string {
 	return out
 }
 
-// headerLines is the height of the part above the first line.
+// The exam and results views retain their three-line summaries.
 const headerLines = 3
+const taskHeaderLines = 2
 
 func (m model) header() string {
 	if m.task == nil || m.attempt == nil {
-		return "  " + bold.Render("Sea Trials") + "\n\n"
+		return branded(m.width, m.height, bold.Render("Sea Trials"), "")
 	}
+	width := m.width - brandSpace(m.width, m.height)
 	badge := lipgloss.NewStyle().Bold(true).Reverse(true)
 	status := badge.Inherit(cyan).Render(" IN PROGRESS ")
 	got, total := state.Score(m.attempt.Results)
@@ -579,23 +645,35 @@ func (m model) header() string {
 	case m.attempt.CheckedAt != nil && got < total:
 		status = badge.Inherit(scoreColor(got, total)).Render(" NOT YET ")
 	}
-	name := bold.Render(m.task.ID)
-	gap := max(1, m.width-lipgloss.Width(name)-lipgloss.Width(status)-4)
-
-	bar := min(32, max(6, m.width-46))
-	score := Bar(0, bar, cyan) + faint.Render(fmt.Sprintf("   –   %d checks, none run yet", len(m.task.Checks)))
+	name := m.task.Title
+	if name == "" {
+		name = m.task.ID
+	}
+	accent := cyan
+	if m.task.Exam != nil {
+		accent = themedAccent(m.task.Exam.ID, m.appearance, m.style != "light")
+		name = m.task.Exam.Name + " · " + name
+	}
+	name = accent.Bold(true).Render(ansi.Truncate(name, max(1, width-lipgloss.Width(status)-5), "…"))
+	gap := max(1, width-lipgloss.Width(name)-lipgloss.Width(status)-4)
+	score := faint.Render(fmt.Sprintf("%d checks, none run yet", len(m.task.Checks)))
 	if m.attempt.CheckedAt != nil {
-		score = ScoreBar(m.attempt.Results, bar) + faint.Render(" · "+ago(m.now.Sub(*m.attempt.CheckedAt)))
+		score = scoreColor(got, total).Bold(true).Render(fmt.Sprintf("%d%%", 100*got/max(1, total))) + fmt.Sprintf(" · %d of %d points", got, total)
+		if m.width >= 100 {
+			score = Bar(float64(got)/float64(max(1, total)), 12, scoreColor(got, total)) + " " + score + faint.Render(" · "+ago(m.now.Sub(*m.attempt.CheckedAt)))
+		}
 	}
 	if m.checking {
-		fraction := float64(m.done) / float64(max(1, m.total))
-		score = Bar(fraction, bar, yellow) + yellow.Bold(true).Render(fmt.Sprintf(" %3d%%", int(fraction*100))) +
-			fmt.Sprintf("  %s %d of %d checks", frames[m.frame%len(frames)], m.done, m.total)
+		score = yellow.Render(fmt.Sprintf("%s %d of %d checks · %d%%", frames[m.frame/2%len(frames)], m.done, m.total, 100*m.done/max(1, m.total)))
 	}
-	cut := lipgloss.NewStyle().MaxWidth(max(1, m.width))
-	return cut.Render("  "+name+strings.Repeat(" ", gap)+status) + "\n" +
-		cut.Render("  Time   "+TimeBar(m.attempt, m.task.Minutes, bar, m.now)) + "\n" +
-		cut.Render("  Score  "+score)
+	clock := duration(m.attempt.Elapsed(m.now)) + " / " + duration(time.Duration(m.task.Minutes)*time.Minute)
+	clockStyle := cyan
+	if m.attempt.Elapsed(m.now) > time.Duration(m.task.Minutes)*time.Minute {
+		clockStyle = red
+	} else if m.solved() {
+		clockStyle = green
+	}
+	return branded(m.width, m.height, name+strings.Repeat(" ", gap)+status, clockStyle.Render(clock)+"   "+score)
 }
 
 func ago(d time.Duration) string {
@@ -639,25 +717,30 @@ func (m model) View() tea.View {
 		help += key("↑↓", "scroll") + "   "
 	}
 	help += key("q", quit)
+	if m.width < 110 && m.task != nil {
+		help = key("c", "check") + "  " + key("o", "shell") + "  " + key("1-4", "tabs") + "  " + key("q", quit)
+		if m.solved() {
+			help = key("r", "do it again") + "  " + key("1-4", "tabs") + "  " + key("q", quit)
+			if m.next != nil {
+				help = key("n", "next task") + "  " + help
+			}
+		}
+		if m.tab == tabSolution && m.stepsLeft() > 0 {
+			help = key("enter", "next step") + "  " + key("a", "all") + "  " + key("q", quit)
+		}
+	}
+	if m.width >= 110 {
+		help += "   " + key("p", "panel")
+	}
+	help += "   " + key("?", "help")
+	if m.width < 45 && m.task != nil {
+		help = key("c", "check") + " " + key("o", "shell") + " " + key("?", "help") + " " + key("q", quit)
+	}
+	if m.help {
+		help = faint.Render("Press any key to return")
+	}
 	if !m.body.AtBottom() {
 		help += "   " + yellow.Render("↓ more below")
-	}
-	question := ""
-	switch m.asking {
-	case askSolution:
-		question = "This task is not solved yet. Show the first step?"
-	case ViewNext:
-		if m.next != nil {
-			question = "Start " + m.next.ID + "? It replaces the lab of this task."
-		}
-	case ViewAgain:
-		question = "Do this task again, on a clean lab?"
-	case ViewLeave:
-		question = "Leave this task and delete its machines?"
-	}
-	if question != "" {
-		// The keys come first: the question can be wider than the terminal.
-		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
 	}
 	if m.asking == askNode {
 		help = nodeQuestion(m.nodes)
@@ -669,9 +752,16 @@ func (m model) View() tea.View {
 	if m.sideWidth() > 0 {
 		body = beside(body, m.side(), m.body.Height())
 	}
-	v := tea.NewView(m.header() + "\n" + line + "\n" + lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(tabLine) + "\n\n" + m.coach() + body + "\n" + line + "\n" +
-		lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render("  "+help))
+	cut := func(s string) string { return ansi.Truncate(s, max(1, m.width), "…") }
+	sea := cyan
+	if m.task != nil && m.task.Exam != nil {
+		sea = themedAccent(m.task.Exam.ID, m.appearance, m.style != "light")
+	}
+	v := tea.NewView(m.header() + "\n" + seaLine(m.width, m.height, sea) + "\n" + strings.Repeat("\n", seaGap(m.width, m.height)) + cut(tabLine) + "\n" + m.coach() + body + "\n" + line + "\n" + cut("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
+	if confirmation := m.confirmation(); confirmation != "" {
+		v.Content = confirmation
+	}
 	return v
 }

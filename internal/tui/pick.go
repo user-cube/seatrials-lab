@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
@@ -26,6 +28,8 @@ type pickModel struct {
 	// back is true when there is another screen behind the list.
 	back           bool
 	chosen, closed bool
+	appearance     appearance
+	dark           bool
 
 	// filter is the text to find. While the user types it, the letters are not keys.
 	filter string
@@ -40,7 +44,8 @@ type pickModel struct {
 func Pick(ctx context.Context, tasks []*task.Task, st *state.State, back bool) (*task.Task, error) {
 	start := newPick(tasks, st)
 	start.back = back
-	end, err := tea.NewProgram(start, tea.WithContext(ctx)).Run()
+	start.dark = lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
+	end, err := runProgram(start, tea.WithContext(ctx))
 	if errors.Is(err, tea.ErrProgramKilled) {
 		return nil, context.Canceled
 	}
@@ -216,47 +221,114 @@ func (m *pickModel) layout() {
 	if m.width == 0 {
 		return
 	}
-	width, full := m.listWidth()
+	width := m.listWidth()
 	m.body.SetWidth(width)
-	m.body.SetHeight(max(2, m.height-pickHeader-3))
+	m.body.SetHeight(max(1, m.height-pickHeader-3-seaGap(m.width, m.height)))
 	if len(m.tasks) == 0 {
-		m.body.SetContent("  No task has this text.")
+		m.body.SetContent(ansi.Truncate("  No task has this text. Clear the filter with Esc.", width, "…"))
 		m.body.GotoTop()
 		return
 	}
-	text, line := rows(m.tasks, m.best, m.tasks[m.selected].ID, m.current, full)
-	m.body.SetContent(strings.TrimRight(text, "\n"))
+	text, line := m.taskRows(width)
+	m.body.SetContent(text)
 	switch top, height := m.body.YOffset(), m.body.Height(); {
 	case line-1 < top:
 		m.body.SetYOffset(max(0, line-1)) // the line above can be the name of the domain
-	case line+1 > top+height:
-		m.body.SetYOffset(line + 1 - height)
+	case line+m.rowHeight() > top+height:
+		m.body.SetYOffset(line + min(height, m.rowHeight()) - height)
 	}
 }
 
-// listWidth is the space for the list. It is all of it when the terminal has no
-// room for the details. The list is full when the titles and results fit in it.
-func (m pickModel) listWidth() (width int, full bool) {
-	const gap, least = 3, 36
-	text, _ := rows(m.all, m.best, "", m.current, true)
-	if width = lipgloss.Width(text); width+gap+least <= m.width {
-		return width, true
+// Keep titles in the list at every size. Details get their own column only
+// when both columns have useful space, independently of the longest task ID.
+func (m pickModel) listWidth() int {
+	if m.width >= 100 && m.height >= 14 {
+		return m.width - 39
 	}
-	width = 26 // the text of an empty list
-	for _, t := range m.all {
-		width = max(width, len(t.ID)+13, lipgloss.Width(t.Domain)+7)
+	return max(1, m.width)
+}
+
+func (m pickModel) rowHeight() int {
+	if m.height >= 20 {
+		return 2
 	}
-	if width+gap+least <= m.width {
-		return width, false
+	return 1
+}
+
+func (m pickModel) taskRows(width int) (string, int) {
+	var lines []string
+	selectedLine := 0
+	var exam *task.Exam
+	domain := ""
+	for i, t := range m.tasks {
+		accent := themedAccent(t.Exam.ID, m.appearance, m.dark)
+		if i == 0 || t.Exam != exam || t.Domain != domain {
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			exam, domain = t.Exam, t.Domain
+			// Counts use the complete domain, not only search matches.
+			var all []*task.Task
+			for _, candidate := range m.all {
+				if candidate.Exam == exam && candidate.Domain == domain {
+					all = append(all, candidate)
+				}
+			}
+			solved, total := solvedOf(all, m.best)
+			lines = append(lines, ansi.Truncate("  "+accent.Bold(true).Render(domain)+
+				faint.Render(fmt.Sprintf(" · %d%% · %d/%d solved", exam.Domains[domain], solved, total)), width, "…"))
+		}
+		r, tried := m.best[t.ID]
+		mark, note := progressOf(r, tried)
+		if !tried {
+			note = "not attempted"
+		}
+		if t.ID == m.current {
+			mark, note = yellow.Render("▶"), yellow.Render("in progress")
+		}
+		edge := " "
+		if i == m.selected {
+			selectedLine = len(lines)
+			edge = accent.Render("▌")
+		}
+		title := t.Title
+		if title == "" {
+			title = t.ID
+		}
+		prefix, suffix := edge+" "+mark+" ", faint.Render(fmt.Sprintf("%d min", t.Minutes))
+		titleWidth := max(1, width-lipgloss.Width(prefix)-lipgloss.Width(suffix)-2)
+		name := ansi.Truncate(title, titleWidth, "…")
+		row := prefix + bold.Render(name) + strings.Repeat(" ", max(1, width-lipgloss.Width(prefix)-lipgloss.Width(name)-lipgloss.Width(suffix))) + suffix
+		rows := []string{row}
+		if m.rowHeight() == 2 {
+			rows = append(rows, "    "+faint.Render(t.ID+" · ")+note)
+		}
+		for _, row := range rows {
+			row = ansi.Truncate(row, width, "…")
+			if i == m.selected {
+				row = paint(selectionSurface(m.appearance, m.dark).Width(width), row)
+			}
+			lines = append(lines, row)
+		}
 	}
-	return m.width, true
+	return strings.Join(lines, "\n"), selectedLine
+}
+
+func (m pickModel) taskDetails(t *task.Task, width int) string {
+	command, action := "seatrials start "+t.ID, "Enter to start on a clean lab"
+	if t.ID == m.current {
+		command, action = "seatrials view", "Enter to continue your work"
+	}
+	return lipgloss.NewStyle().Width(width).Render(faint.Render("TASK PREVIEW") + "\n\n" +
+		details(t, m.best, m.current, width) + "\n" + faint.Render(t.ID) + "\n\n" +
+		bold.Render(action) + "\n\n" + faint.Render("CLI shortcut") + "\n" + cyan.Render(command))
 }
 
 // pickHeader is the height of the part above the first line.
 const pickHeader = 2
 
 func (m pickModel) View() tea.View {
-	cut := lipgloss.NewStyle().MaxWidth(max(1, m.width))
+	cut := func(s string) string { return ansi.Truncate(s, max(1, m.width), "…") }
 	line := faint.Render(strings.Repeat("─", max(0, m.width)))
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
 	start, quit := "start", "close"
@@ -272,6 +344,12 @@ func (m pickModel) View() tea.View {
 	}
 	help := key("↑↓", "choose") + "   " + key("tab", "domain") + "   " + key("/", "filter") + "   " +
 		key("enter", start) + "   " + key("q", quit)
+	if m.width < 75 {
+		help = key("enter", start) + "  " + key("/", "filter") + "  " + key("q", quit)
+	}
+	if m.width < 40 {
+		help = key("↵", start) + " " + key("/", "find") + " " + key("q", "back")
+	}
 	switch {
 	case m.typing:
 		help = key("↑↓", "choose") + "   " + key("enter", "keep the filter") + "   " + key("esc", "clear it")
@@ -281,25 +359,38 @@ func (m pickModel) View() tea.View {
 	if !m.body.AtBottom() {
 		help += "   " + yellow.Render("↓ more below")
 	}
-	status := solvedBar(m.all, m.best)
+	status := strings.TrimPrefix(solvedBar(m.all, m.best), "  ")
+	if m.width-brandSpace(m.width, m.height) < 65 {
+		solved, total := solvedOf(m.all, m.best)
+		status = fmt.Sprintf("%d of %d tasks solved", solved, total)
+	}
 	if m.typing || m.filter != "" {
 		cursor := ""
 		if m.typing {
 			cursor = cyan.Render("▏")
 		}
-		status = "  " + cyan.Bold(true).Render("/ ") + m.filter + cursor + faint.Render(fmt.Sprintf("   %d of %d tasks", len(m.tasks), len(m.all)))
+		status = cyan.Bold(true).Render("/ ") + m.filter + cursor + faint.Render(fmt.Sprintf("   %d of %d tasks", len(m.tasks), len(m.all)))
 	}
 	list := m.body.View()
-	listWidth, _ := m.listWidth()
+	listWidth := m.listWidth()
 	if width := m.width - listWidth - 3; width > 0 {
 		side := ""
 		if selected != nil {
-			side = details(selected, m.best, m.current, min(width, 60))
+			side = m.taskDetails(selected, min(width, 60))
 		}
 		list = beside(list, side, m.body.Height())
 	}
-	v := tea.NewView(cut.Render("  "+examTitle(m.all[0].Exam)) + "\n" + cut.Render(status) + "\n" +
-		line + "\n" + list + "\n" + line + "\n" + cut.Render("  "+help))
+	title, sea := bold.Render("Sea Trials / Practice"), cyan
+	if len(m.all) > 0 {
+		e := m.all[0].Exam
+		sea = themedAccent(e.ID, m.appearance, m.dark)
+		title = sea.Bold(true).Render(e.Name) + "  " + bold.Render(e.Title)
+		if e.Experimental {
+			title += yellow.Render(" · experimental")
+		}
+	}
+	v := tea.NewView(branded(m.width, m.height, title, status) + "\n" +
+		seaLine(m.width, m.height, sea) + "\n" + strings.Repeat("\n", seaGap(m.width, m.height)) + list + "\n" + line + "\n" + cut("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
 	return v

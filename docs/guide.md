@@ -26,11 +26,17 @@ It belongs to no exam, so it is not in the lists, the mock exams or your results
 
 ![The list of the CKA tasks on the left, and the details of the selected one on the right](images/list.png)
 
-- In the list of tasks, `/` filters by name, title or domain, and Tab goes to the next domain. A wide terminal also shows the details of the selected task.
+- The task list puts titles first, with the estimated time and each domain's progress. Taller terminals also show task IDs and best results below each title. `/` filters by name, title or domain, and Tab goes to the next domain. A wide terminal also shows the selected task's details and CLI shortcut.
 - `seatrials cka --list` prints the tasks with your best results.
 - `seatrials start <task>` starts a task by its name, without the list.
-- A task has four tabs: the text, the checks, the solution and the sites that you can open. Press their number, or Tab. The solution opens after your first check, one step at a time: Enter shows the next step, and `a` shows all of them. When the task is solved, all of it shows.
-- In a terminal with 143 columns or more, the checks show next to the task and the solution. In a smaller one, they have their own tab. In a mock exam, it is the list of the tasks.
+- A task has four tabs: the text, the checks, the solution and the sites that you can open. Press their number, or Tab. The solution asks first, until you solve the task, and then opens one step at a time: Enter shows the next step, and `a` shows all of them. When the task is solved, all of it shows.
+- The task header shows the clock and score in two compact lines. At 110 columns or more, checks can appear beside the text; press `p` to hide or show that panel. Press `?` for keyboard shortcuts, then any key to return. These controls do not change the mock exam's navigation.
+- Replacing or deleting a task lab opens a confirmation box: what is lost is in red, what stays is in green, and the button names the action. The arrows or Tab choose a button and `Enter` takes it; Cancel is the first choice. `y` confirms at once, and `Esc` cancels. Check results start with a summary and list failures before successes. If validation itself fails, any previous results are labelled as unchanged rather than presented as a new assessment.
+- Mock exams keep the remaining time and task progress together, with the task list alongside the statement from 110 columns. Task titles, checks and solutions remain hidden during the exam. Ending, leaving or handing in a one-way task opens the same kind of confirmation box. The results screen puts titles first, shows points and time below them when space allows, and lists failed checks before successful ones.
+- The open-lab form highlights the current field, explains its purpose and shows VM and memory estimates. Wide terminals show a configuration summary alongside it. Custom tools use a grid that adapts to the available width; Space toggles a tool and includes dependencies automatically. Use PgUp/PgDn to scroll to the summary in a small terminal. Enter submits the configuration; editing alone does not create or change machines.
+- During environment setup, a full screen shows the active step, elapsed time and estimated remaining time. A ship sails to the port as the work advances. It carries at most 12 visual containers in two rows, fewer in narrow terminals. Larger cluster counts are grouped into those markers and the crane unloads them proportionally; the numeric readiness count stays exact. The ship and port keep their dimensions while the count changes. Before the cluster counts them, the estimate comes from the previous run. Small terminals show a flag in place of the port, or a plain bar. The ship also sails while a check runs. Press `d` to show or hide recent progress events (not shell logs). An overrun is labelled as taking longer than estimated, not as a frozen operation. Ctrl+C requests cancellation and waits for the operation to stop. When the work ends, the screen closes and leaves nothing in the terminal; if it fails, the steps, the error and the recent events stay there. Non-interactive output keeps its plain numbered steps.
+- `seatrials --help` includes quick-start examples; `start`, `check`, `ssh` and `status` also have focused examples. `seatrials status` separates the current session, virtual machines and suggested next actions, with commands on their own lines in narrower terminals. Invalid flags point to the affected command's help without hiding the original error.
+- In a terminal with 110 columns or more, the checks show next to the task and the solution. In a smaller one, they have their own tab. In a mock exam, it is the list of the tasks.
 - `o` in a task opens a shell in one of its nodes, in the same window. `exit` goes back to the task. The clock keeps running.
 - You can check a task as many times as you want. You get points for each part that is right.
 - Some tasks are in more than one exam. They have one result, so what you solve for one is solved for the others too.
@@ -167,6 +173,23 @@ eval "$(seatrials env)"
 
 ## Files and settings
 
+### Appearance
+
+In the home menu, press `t` to choose the colours:
+
+- **Terminal**, the default, keeps the ones of your terminal.
+- Dark: **Black**, **Sea Trials blue**, **Dracula**, **Nord**, **Gruvbox** and **Catppuccin**.
+- Light: **White** and **Solarized Light**.
+
+The whole screen shows the selected theme. Use the arrow keys or `1`–`9` to
+choose, `Enter` to save, or `Esc` to cancel.
+The preference applies to the TUI's
+menus, tasks, checks and progress screens. It does not change normal CLI
+output, the terminal's own colour settings or the SSH shell.
+
+The preference is saved separately in `~/.seatrials/appearance.json` (or in
+`SEATRIALS_HOME` when set). Delete that file to return to the terminal theme.
+
 Everything is in `~/.seatrials`, including the VMs. Your other Lima VMs and your own kubeconfig are not touched. Set `SEATRIALS_HOME` to use another folder.
 
-Once a day, the tool asks GitHub for the number of the newest release, and shows a note when yours is older. It sends nothing about you or your results. Set `SEATRIALS_NO_UPDATE_CHECK=1` to turn it off.
+Once a day, the tool asks GitHub for the number of the newest release, and shows a note when yours is older: in the menu, and in the terminal when a command ends, with the command that updates it. It sends nothing about you or your results. Set `SEATRIALS_NO_UPDATE_CHECK=1` to turn it off.

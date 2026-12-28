@@ -75,6 +75,8 @@ type Lab struct {
 
 	step      string
 	stepStart time.Time
+	// containers is how many of them the step waits for.
+	containers int
 }
 
 // Kubeconfig is the path of the kubeconfig file for the host.
@@ -104,18 +106,18 @@ var (
 	stepRemove  = progress.Step{ID: "remove", Title: "Remove the old VMs", Estimate: 2 * time.Second}
 	stepVMs     = progress.Step{ID: "vms", Title: "Create 2 Ubuntu VMs", Estimate: 55 * time.Second}
 	stepInstall = progress.Step{ID: "install", Title: "Install Kubernetes " + K8sMinor, Estimate: 65 * time.Second}
-	stepSettle  = progress.Step{ID: "settle", Title: "Wait for the new cluster", Estimate: 60 * time.Second}
+	stepSettle  = progress.Step{ID: "settle", Title: "Wait for the new cluster", Estimate: 60 * time.Second, Containers: true}
 	stepSave    = progress.Step{ID: "save", Title: "Save a copy for next time", Estimate: 10 * time.Second}
 	stepClone   = progress.Step{ID: "clone", Title: "Clone clean VMs", Estimate: 12 * time.Second}
 	stepStart   = progress.Step{ID: "start", Title: "Start the VMs", Estimate: 10 * time.Second}
-	stepWait    = progress.Step{ID: "wait", Title: "Wait for the cluster", Estimate: 55 * time.Second}
+	stepWait    = progress.Step{ID: "wait", Title: "Wait for the cluster", Estimate: 55 * time.Second, Containers: true}
 	stepSetup   = progress.Step{ID: "setup", Title: "Prepare the task", Estimate: 60 * time.Second}
 	stepStop    = progress.Step{ID: "stop", Title: "Stop the VMs", Estimate: 30 * time.Second}
 	stepDelete  = progress.Step{ID: "delete", Title: "Delete every VM", Estimate: 3 * time.Second}
 	stepCheck   = progress.Step{ID: "check", Title: "Check your work", Estimate: 2 * time.Second}
 	stepKeep    = progress.Step{ID: "keep", Title: "Stop its VMs and keep them", Estimate: 35 * time.Second}
 	stepReturn  = progress.Step{ID: "return", Title: "Start its VMs again", Estimate: 10 * time.Second}
-	stepAgain   = progress.Step{ID: "again", Title: "Wait for its cluster", Estimate: 45 * time.Second}
+	stepAgain   = progress.Step{ID: "again", Title: "Wait for its cluster", Estimate: 45 * time.Second, Containers: true}
 	stepHandIn  = progress.Step{ID: "handin", Title: "Check the task", Estimate: 10 * time.Second}
 	stepSolve   = progress.Step{ID: "solve", Title: "Run the solution", Estimate: 60 * time.Second}
 )
@@ -131,13 +133,14 @@ func (l *Lab) plan(steps ...progress.Step) error {
 		if seconds, ok := st.Seconds[s.ID]; ok {
 			steps[i].Estimate = time.Duration(seconds * float64(time.Second))
 		}
+		steps[i].Expected = st.Containers[s.ID]
 	}
 	l.Progress.Plan(steps)
 	return nil
 }
 
 func (l *Lab) begin(id string) {
-	l.step, l.stepStart = id, time.Now()
+	l.step, l.stepStart, l.containers = id, time.Now(), 0
 	l.Progress.Begin(id)
 }
 
@@ -151,6 +154,12 @@ func (l *Lab) done() error {
 		st.Seconds = map[string]float64{}
 	}
 	st.Seconds[l.step] = time.Since(l.stepStart).Round(100 * time.Millisecond).Seconds()
+	if l.containers > 0 {
+		if st.Containers == nil {
+			st.Containers = map[string]int{}
+		}
+		st.Containers[l.step] = l.containers
+	}
 	return l.Store.Save(st)
 }
 
@@ -383,6 +392,7 @@ func (l *Lab) waitCluster(ctx context.Context, node string) error {
 	_, err := l.output(ctx, node, waitScript, func(line string) {
 		var ready, total int
 		if n, _ := fmt.Sscanf(line, "@count %d %d", &ready, &total); n == 2 && total > 0 {
+			l.containers = total
 			l.Progress.Count(ready, total)
 			l.Progress.Detail(fmt.Sprintf("%d of %d containers ready", ready, total))
 		}
