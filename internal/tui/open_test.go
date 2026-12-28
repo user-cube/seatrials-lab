@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/lab"
@@ -96,5 +97,80 @@ func TestOpenReport(t *testing.T) {
 	}
 	if out := ansi.Strip(OpenReport(&state.Open{Masters: 1, Empty: true})); strings.Contains(out, "ready") || !strings.Contains(out, "without Kubernetes") {
 		t.Errorf("an empty lab says:\n%s", out)
+	}
+}
+
+func TestOpenResponsiveLayout(t *testing.T) {
+	for _, theme := range themeIDs() {
+		for _, size := range [][2]int{{40, 10}, {60, 14}, {90, 24}, {110, 24}, {150, 40}} {
+			m := newOpenModel(state.Open{Masters: 3, Workers: 2}, 16)
+			m.width, m.height, m.appearance, m.dark = size[0], size[1], theme, theme.dark(true)
+			for _, own := range []bool{false, true} {
+				if own {
+					m.set = len(lab.Toolsets) + 1
+				}
+				for field := lineMasters; field <= lineOwn; field++ {
+					if field == lineOwn && !own {
+						continue
+					}
+					m.line = field
+					if field == lineOwn {
+						m.tool = len(lab.Tools) - 1
+					}
+					m.layout()
+					view := m.View()
+					text := ansi.Strip(view.Content)
+					if !view.AltScreen || lipgloss.Height(text) != size[1] {
+						t.Errorf("%s %v field %d: wrong screen height", theme, size, field)
+					}
+					for _, line := range strings.Split(text, "\n") {
+						if lipgloss.Width(line) > size[0] {
+							t.Errorf("%s %v: overflow %q", theme, size, line)
+						}
+					}
+					if !strings.Contains(text, "▌") {
+						t.Errorf("%s %v: selected field hidden", theme, size)
+					}
+					if size[0] >= 110 && !strings.Contains(text, "CONFIGURATION SUMMARY") {
+						t.Fatal("summary missing")
+					}
+					for _, want := range []string{"enter create", "q close"} {
+						if !strings.Contains(text, want) {
+							t.Errorf("%v: action %q hidden", size, want)
+						}
+					}
+				}
+			}
+			// Vertical movement follows the columns actually drawn at this width.
+			m.line, m.tool = lineOwn, 0
+			next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			if next.(openModel).tool != m.columns() {
+				t.Fatal("navigation differs from rendered tool grid")
+			}
+			before := m.open
+			m.line = lineMasters
+			m.layout()
+			next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			if next.(openModel).open != before || next.(openModel).chosen {
+				t.Fatal("scrolling submits or edits configuration")
+			}
+		}
+	}
+}
+
+func TestOpenTexts(t *testing.T) {
+	m := newOpenModel(state.Open{Masters: 1, Workers: 1}, 32)
+	for _, width := range []int{70, 124} {
+		m.width, m.height = width, 30
+		m.layout()
+		text, _ := m.form()
+		for _, line := range strings.Split(ansi.Strip(text), "\n") {
+			if strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "  ") {
+				t.Errorf("%d: %q has no margin", width, line)
+			}
+		}
+	}
+	if out := ansi.Strip(m.summary()); !strings.Contains(out, "1 control-plane · 1 worker ") || !strings.Contains(out, "none") {
+		t.Errorf("summary:\n%s", out)
 	}
 }

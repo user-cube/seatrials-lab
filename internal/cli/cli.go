@@ -52,7 +52,7 @@ func Main() int {
 	case errors.As(err, &exit) && strings.HasPrefix(err.Error(), "exit status"):
 		return exit.ExitCode()
 	default:
-		fmt.Fprintln(os.Stderr, "Error:", err)
+		fmt.Fprint(os.Stderr, errorMessage(cmd, err))
 	}
 	return 1
 }
@@ -117,6 +117,15 @@ func live(ctx context.Context, l *lab.Lab, title string, brief bool, work func(c
 		l.Progress = r
 		return work(ctx)
 	})
+}
+
+// finished says what a command did. The progress view leaves nothing in the
+// terminal, so a command without other output needs it.
+func finished(err error, text string) error {
+	if err == nil {
+		fmt.Fprintln(os.Stderr, text)
+	}
+	return err
 }
 
 // showView opens the view of the current task, and starts the next one if the
@@ -190,6 +199,11 @@ func root() *cobra.Command {
 		SilenceErrors:         true,
 		DisableFlagsInUseLine: true,
 		Version:               currentVersion(),
+		Example: "  seatrials tutorial           # learn the workflow\n" +
+			"  seatrials cka                # choose a practice task\n" +
+			"  seatrials cka --exam         # take a mock exam\n" +
+			"  seatrials open               # configure your own lab\n" +
+			"  seatrials status             # see your lab and next actions",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !interactive() {
 				return cmd.Help()
@@ -198,6 +212,7 @@ func root() *cobra.Command {
 		},
 	}
 	cmd.SetVersionTemplate("{{.Version}}\n")
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return &usageError{error: err, command: c.CommandPath()} })
 	cmd.CompletionOptions.HiddenDefaultCmd = true
 	// The help shows the commands in groups, in the order of this list.
 	cobra.EnableCommandSorting = false
@@ -222,6 +237,21 @@ func root() *cobra.Command {
 	group("open", "Your own lab:", openCmd(), breakCmd())
 	group("machines", "Virtual machines:", statusCmd(), sshCmd(), envCmd(), upCmd(), downCmd(), leaveCmd(), resetCmd(), deleteCmd())
 	cmd.AddCommand(verifyCmd(), exportCmd(), versionCmd())
+	for _, c := range cmd.Commands() {
+		if c.Example != "" {
+			continue
+		}
+		switch c.Name() {
+		case "start":
+			c.Example = "  seatrials list cka\n  seatrials start <task>\n  seatrials start <task> --no-tui"
+		case "check":
+			c.Example = "  seatrials check\n  seatrials solution"
+		case "ssh":
+			c.Example = "  seatrials ssh lab-cp\n  seatrials ssh open-cp1"
+		case "down":
+			c.Example = "  seatrials down\n  seatrials up"
+		}
+	}
 	return cmd
 }
 
@@ -611,6 +641,7 @@ func resetCmd() *cobra.Command {
 		err = live(ctx, l, "Cleaning the lab", false, func(ctx context.Context) error {
 			return l.Fresh(ctx, kind)
 		})
+		_ = finished(err, "The lab is clean.")
 		if err == nil && len(st.Best) > 0 {
 			fmt.Fprintln(os.Stderr, "Your best results stay. To delete them: seatrials reset --progress")
 		}
@@ -682,7 +713,7 @@ func downCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "down", Short: "Stop the VMs and keep the work", Args: cobra.NoArgs,
 		RunE: withLab(func(ctx context.Context, l *lab.Lab, _ []string) error {
-			return live(ctx, l, "Stopping the lab", false, l.Down)
+			return finished(live(ctx, l, "Stopping the lab", false, l.Down), "The VMs are stopped, and your work is kept.")
 		}),
 	}
 }
@@ -736,7 +767,7 @@ func deleteCmd() *cobra.Command {
 					return err
 				}
 			}
-			return live(ctx, l, "Deleting the lab", false, l.Delete)
+			return finished(live(ctx, l, "Deleting the lab", false, l.Delete), "Every VM is deleted. Your best results stay.")
 		}),
 	}
 	yesFlag(cmd, &yes)
@@ -808,11 +839,34 @@ func currentVersion() string {
 	return "dev"
 }
 
+// release is the answer of the search for a newer release, once done is closed.
+// It is nil when the user has the newest one.
+type release struct {
+	done  chan struct{}
+	newer *tui.Release
+}
+
+type releaseKey struct{}
+
+// newerRelease waits for the answer, for the menu to show it.
+func newerRelease(ctx context.Context) *tui.Release {
+	r, ok := ctx.Value(releaseKey{}).(*release)
+	if !ok {
+		return nil
+	}
+	select {
+	case <-r.done:
+		return r.newer
+	case <-ctx.Done():
+		return nil
+	}
+}
+
 // newVersion looks for a newer release while a command runs, and returns the
 // function that shows it at the end. It never holds a command back for long.
 // Commands that other programs read, such as env, do not look for it.
 func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
-	var found chan string
+	var found *release
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		dir, err := folder()
 		switch cmd.Name() {
@@ -825,10 +879,16 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 		if err != nil || os.Getenv("SEATRIALS_NO_UPDATE_CHECK") != "" || !term.IsTerminal(os.Stderr.Fd()) {
 			return
 		}
-		found = make(chan string, 1)
+		r := &release{done: make(chan struct{})}
+		found = r
+		cmd.SetContext(context.WithValue(cmd.Context(), releaseKey{}, r))
 		go func() {
+			defer close(r.done)
 			c := update.Checker{File: filepath.Join(dir, "latest.json"), URL: update.Latest}
-			found <- c.Newer(ctx, currentVersion(), cmd.Name() == "version")
+			v := c.Newer(ctx, currentVersion(), cmd.Name() == "version")
+			if program, err := os.Executable(); v != "" && err == nil {
+				r.newer = &tui.Release{Version: v, Command: update.Command(program)}
+			}
 		}()
 	}
 	return func() {
@@ -836,9 +896,9 @@ func newVersion(ctx context.Context, root *cobra.Command) (show func()) {
 			return
 		}
 		select {
-		case v := <-found:
-			if program, err := os.Executable(); v != "" && err == nil {
-				_, _ = lipgloss.Fprint(os.Stderr, tui.NewVersion(v, currentVersion(), update.Command(program)))
+		case <-found.done:
+			if r := found.newer; r != nil {
+				_, _ = lipgloss.Fprint(os.Stderr, tui.NewVersion(*r, currentVersion()))
 			}
 		case <-time.After(time.Second):
 		}

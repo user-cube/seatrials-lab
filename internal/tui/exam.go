@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
@@ -52,14 +53,15 @@ type ExamOptions struct {
 }
 
 type examModel struct {
-	store   state.Store
-	style   string
-	task    *task.Task
-	all     []*task.Task
-	exam    *state.Exam
-	attempt *state.Attempt
-	now     time.Time
-	err     error
+	store      state.Store
+	style      string
+	appearance appearance
+	task       *task.Task
+	all        []*task.Task
+	exam       *state.Exam
+	attempt    *state.Attempt
+	now        time.Time
+	err        error
 
 	tab int
 	// selected is a place in the list of the tasks.
@@ -74,6 +76,8 @@ type examModel struct {
 
 	// asking is the action that waits for a yes.
 	asking, action ExamAction
+	// yes is true while the button that accepts is the chosen one.
+	yes bool
 	// to is the place of the task for ExamGo.
 	to int
 
@@ -95,7 +99,7 @@ func ExamTask(ctx context.Context, o ExamOptions, st *state.State) (ExamAction, 
 	if m.err != nil {
 		return ExamClose, 0, m.err
 	}
-	end, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	end, err := runProgram(m, tea.WithContext(ctx))
 	if errors.Is(err, tea.ErrProgramKilled) {
 		return ExamClose, 0, context.Canceled
 	}
@@ -200,8 +204,12 @@ func (m examModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m examModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.asking != ExamClose {
 		asked := m.asking
+		done, accepted := answer(msg.String(), &m.yes)
+		if !done {
+			return m, nil
+		}
 		m.asking = ExamClose
-		if msg.String() == "y" {
+		if accepted {
 			m.action = asked
 			return m, tea.Quit
 		}
@@ -364,17 +372,16 @@ func (m *examModel) toggle(tab int) {
 // sideWidth is the space for the list of the tasks next to the open tab. It is
 // 0 when the terminal is not wide enough, or when the tab is the list.
 func (m examModel) sideWidth() int {
-	const gap, least = 3, 40
-	if left := m.width - maxWidth - gap; m.tab != examAll && left >= least {
-		return min(left, 70)
+	if m.tab != examAll && m.width >= 110 && m.height >= 18 {
+		return min(60, max(36, m.width/3))
 	}
 	return 0
 }
 
 // bodyWidth is the space for the open tab.
 func (m examModel) bodyWidth() int {
-	if m.sideWidth() > 0 {
-		return maxWidth
+	if side := m.sideWidth(); side > 0 {
+		return m.width - side - 3
 	}
 	return m.width
 }
@@ -384,7 +391,7 @@ func (m *examModel) layout() {
 		return
 	}
 	m.body.SetWidth(m.bodyWidth())
-	m.body.SetHeight(max(1, m.height-headerLines-5))
+	m.body.SetHeight(max(1, m.height-headerLines-4-seaGap(m.width, m.height)))
 	offset := m.body.YOffset()
 	if m.tab != examAll {
 		m.body.SetContent(m.content())
@@ -404,7 +411,7 @@ func (m *examModel) layout() {
 
 func (m examModel) content() string {
 	if m.tab == examDocs {
-		return Docs(m.task.Exam, m.width)
+		return Docs(m.task.Exam, m.bodyWidth())
 	}
 	if m.exam.Waiting {
 		title := fmt.Sprintf("Task %d is ready.", m.exam.At+1)
@@ -413,14 +420,14 @@ func (m examModel) content() string {
 			title = fmt.Sprintf("Task %d is ready again, with your work.", m.exam.At+1)
 			text = "Press Enter to go on. The clock starts at that moment."
 		}
-		return box(m.width).Render(green.Bold(true).Render(title) + "\n\n" + text + "\n\n" +
+		return box(m.bodyWidth()).Render(green.Bold(true).Render(title) + "\n\n" + text + "\n\n" +
 			faint.Render("Each task has its own lab: a shell from another task no longer works. "+
 				"After you start, press o for a new one, or use the command in the task in another terminal."))
 	}
 	// The title of a task can give the problem away, so it does not show.
-	return box(m.width).Render(cyan.Render(m.task.Domain)+
+	return box(m.bodyWidth()).Render(cyan.Render(m.task.Domain)+
 		faint.Render(fmt.Sprintf(" · %d%% of the exam · about %d minutes", m.weight(m.exam.At), m.task.Minutes))) +
-		"\n\n" + Markdown(m.task.Statement, m.style, m.width)
+		"\n\n" + Markdown(m.task.Statement, m.style, m.bodyWidth())
 }
 
 // weight is the percentage of the score that a task is worth.
@@ -457,11 +464,15 @@ func (m examModel) list(width, selected int) string {
 			flag = yellow.Render("⚑ ")
 		}
 		line := fmt.Sprintf("%s %s %s %s%3d%%", edge, mark, name.Render(fmt.Sprintf("Task %-2d", i+1)), flag, m.weight(i))
-		if m.sideWidth() == 0 {
+		if width >= 65 {
 			line += fmt.Sprintf(" %3d min", minutes)
 			note = lipgloss.NewStyle().Width(14).Render(note) + "  " + faint.Render(domain)
 		}
-		b.WriteString(lipgloss.NewStyle().MaxWidth(max(1, width)).Render(line+"  "+note) + "\n")
+		row := ansi.Truncate(line+"  "+note, max(1, width), "…")
+		if i == selected {
+			row = paint(selectionSurface(m.appearance, m.style != "light").Width(width), row)
+		}
+		b.WriteString(row + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -480,24 +491,36 @@ func (m examModel) tabBar() string {
 }
 
 func (m examModel) View() tea.View {
-	cut := lipgloss.NewStyle().MaxWidth(max(1, m.width))
+	cut := func(s string) string { return ansi.Truncate(s, max(1, m.width), "…") }
 	line := faint.Render(strings.Repeat("─", max(0, m.width)))
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
 	place, count, started := m.exam.At, len(m.exam.Tasks), m.exam.Started()
-	name := bold.Reverse(true).Render(" "+m.task.Exam.Name+" ") + " " + bold.Render("Mock exam")
+	name := themedAccent(m.exam.ID, m.appearance, m.style != "light").Bold(true).Render(m.task.Exam.Name) + " · " + bold.Render("Mock exam")
 	status := bold.Render(fmt.Sprintf("Task %d of %d", place+1, count))
 	if m.exam.Tasks[place].Flagged {
 		status = yellow.Render("⚑ marked") + "   " + status
 	}
-	gap := max(1, m.width-lipgloss.Width(name)-lipgloss.Width(status)-4)
-	bar := min(32, max(6, m.width-46))
-	clock := ExamTime(m.exam, m.attempt, m.now, bar)
+	width := m.width - brandSpace(m.width, m.height)
+	gap := max(1, width-lipgloss.Width(name)-lipgloss.Width(status)-4)
+	clockStyle := cyan
+	if m.left() <= m.exam.Limit()/10 {
+		clockStyle = red
+	} else if m.left() <= m.exam.Limit()/4 {
+		clockStyle = yellow
+	}
+	clock := clockStyle.Bold(true).Render(duration(max(0, m.left()))+" left") + faint.Render(" of "+duration(m.exam.Limit()))
 	if m.exam.Waiting {
 		clock += faint.Render("  stopped")
 	}
-	header := cut.Render("  "+name+strings.Repeat(" ", gap)+status) + "\n" +
-		cut.Render("  Time   "+clock) + "\n" +
-		cut.Render("  Tasks  "+Bar(float64(started)/float64(count), bar, cyan)+fmt.Sprintf("  %d of %d opened", started, count))
+	progress := fmt.Sprintf("%d of %d opened", started, count)
+	if width >= 65 {
+		progress = Bar(float64(started)/float64(max(1, count)), 12, cyan) + "  " + progress
+	}
+	mode := "Review: m marks a task · no checks or solutions until the end"
+	if m.exam.OneWay {
+		mode = "One-way: handed-in tasks cannot be reopened"
+	}
+	header := branded(m.width, m.height, name+strings.Repeat(" ", gap)+status, clock+"   "+progress, faint.Render(mode))
 
 	// A narrow terminal gets the short names, so no key is cut.
 	label := func(long, short string) string {
@@ -550,8 +573,7 @@ func (m examModel) View() tea.View {
 		}
 	}
 	if question != "" {
-		// The keys come first: the question can be wider than the terminal.
-		help = key("y", "yes") + "   " + key("any other key", "no") + "   " + yellow.Render(question)
+		help = key("y", "confirm") + "   " + key("enter / esc", "cancel")
 	}
 	if m.choosing {
 		help = nodeQuestion(m.nodes)
@@ -561,11 +583,35 @@ func (m examModel) View() tea.View {
 	}
 	body := m.body.View()
 	if width := m.sideWidth(); width > 0 {
-		body = beside(body, bold.Render("  All tasks")+"\n\n"+m.list(width, m.exam.At), m.body.Height())
+		// Keep the current task visible even in long exams.
+		rows := strings.Split(m.list(width, m.exam.At), "\n")
+		available := max(1, m.body.Height()-2)
+		start := max(0, m.exam.At-available+1)
+		end := min(len(rows), start+available)
+		body = beside(body, bold.Render("  All tasks")+"\n\n"+strings.Join(rows[start:end], "\n"), m.body.Height())
 	}
-	v := tea.NewView(header + "\n" + line + "\n" + cut.Render(m.tabBar()) + "\n\n" + body + "\n" + line + "\n" + cut.Render("  "+help))
+	v := tea.NewView(header + "\n" + seaLine(m.width, m.height, themedAccent(m.exam.ID, m.appearance, m.style != "light")) + "\n" + strings.Repeat("\n", seaGap(m.width, m.height)) + cut(m.tabBar()) + "\n" + body + "\n" + line + "\n" + cut("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
+	if question != "" {
+		accept, colour := "Start", cyan
+		detail := "The clock keeps running until you confirm."
+		if m.exam.Waiting {
+			detail = "The clock is stopped while this task waits to start."
+		}
+		switch m.asking {
+		case ExamGo:
+			detail = "Delete: this task's machines. You can not come back to it.\nKeep: your separate open lab.\n" + detail
+			accept, colour = "Hand in", red
+		case ExamLeave:
+			detail = "Delete: the exam's machines, without a score.\nKeep: your saved practice results and separate open lab.\n" + detail
+			accept, colour = "Leave the exam", red
+		case ExamEnd:
+			detail = "Next: the exam is graded, and you see the results with the checks and solutions.\n" + detail
+			accept, colour = "End the exam", yellow
+		}
+		v.Content = confirmationScreen(question, detail, accept, colour, m.yes, max(1, m.width), max(1, m.height))
+	}
 	return v
 }
 

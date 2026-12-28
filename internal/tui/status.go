@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/lima"
 	"github.com/user-cube/seatrials-lab/internal/state"
@@ -18,8 +20,10 @@ import (
 // that the user is at, and only its exam shows.
 func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.Time) string {
 	bar := min(32, max(10, width-46))
-	out, next := "\n", [][2]string{}
-	line := func(name, text string) { out += "  " + faint.Render(fmt.Sprintf("%-10s", name)) + text + "\n" }
+	out, next := "\n  "+bold.Render("Sea Trials / Status")+"\n\n  "+bold.Render("Current session")+"\n", [][2]string{}
+	line := func(name, text string) {
+		out += lipgloss.NewStyle().Width(max(1, width-2)).MarginLeft(2).Render(faint.Render(fmt.Sprintf("%-10s", name))+text) + "\n"
+	}
 
 	switch {
 	case st.Exam.Running():
@@ -47,6 +51,9 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 			next = append(next, [2]string{"seatrials view", "continue the task"})
 		}
 		line("Task", bold.Render(t.ID)+faint.Render(" · "+t.Exam.Name+" · ")+word)
+		if t.Title != "" {
+			line("Title", bold.Render(t.Title))
+		}
 		line("Time", TimeBar(st.Task, t.Minutes, bar, now))
 		if st.Task.CheckedAt != nil {
 			line("Score", ScoreBar(st.Task.Results, bar))
@@ -55,7 +62,7 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 		line("Task", faint.Render("none in progress"))
 		next = append(next, [2]string{"seatrials", "choose what to do"})
 	}
-	out += "\n"
+	out += "\n  " + bold.Render("Virtual machines") + "\n"
 
 	machines := func(name string, vms []lima.VM) (running bool) {
 		for _, vm := range vms {
@@ -95,9 +102,14 @@ func Status(st *state.State, t *task.Task, m lab.Machines, width int, now time.T
 	}
 
 	wide := len(slices.MaxFunc(next, func(a, b [2]string) int { return len(a[0]) - len(b[0]) })[0])
-	out += "\n"
+	out += "\n  " + bold.Render("Next actions") + "\n"
 	for _, n := range next {
-		out += "  " + cyan.Render(fmt.Sprintf("%-*s", wide, n[0])) + "  " + faint.Render(n[1]) + "\n"
+		if width < 90 {
+			out += "  " + cyan.Render(n[0]) + "\n" +
+				lipgloss.NewStyle().Width(max(1, width-4)).MarginLeft(4).Render(faint.Render(n[1])) + "\n"
+		} else {
+			line("", cyan.Render(fmt.Sprintf("%-*s", wide, n[0]))+"  "+faint.Render(n[1]))
+		}
 	}
 	return out + "\n"
 }

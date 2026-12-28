@@ -11,6 +11,11 @@ type Step struct {
 	// Estimate is how long the step should take. The lab replaces it with
 	// the time that the step took before on this computer.
 	Estimate time.Duration
+	// Containers is true if the step waits for the containers of the cluster,
+	// and Count gives the ones that are ready.
+	Containers bool
+	// Expected is how many containers there were the time before, or 0.
+	Expected int
 }
 
 // Reporter gets the events of the work.

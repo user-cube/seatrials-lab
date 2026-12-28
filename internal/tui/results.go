@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
 	"github.com/user-cube/seatrials-lab/internal/task"
@@ -30,11 +32,12 @@ type resultsModel struct {
 	all     []*task.Task
 	domains []domainScore
 	// tasks are the ones of the domains, in the same order.
-	tasks    []*task.Task
-	selected int
-	open     bool
-	tab      int
-	style    string
+	tasks      []*task.Task
+	selected   int
+	open       bool
+	tab        int
+	style      string
+	appearance appearance
 
 	width, height int
 	body          viewport.Model
@@ -47,7 +50,7 @@ func ExamResults(ctx context.Context, e *state.Exam, tasks []*task.Task) error {
 	if lipgloss.HasDarkBackground(os.Stdin, os.Stdout) {
 		m.style = "dark"
 	}
-	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	_, err := runProgram(m, tea.WithContext(ctx))
 	if errors.Is(err, tea.ErrProgramKilled) {
 		return context.Canceled
 	}
@@ -156,30 +159,26 @@ func (m *resultsModel) layout() {
 	offset := m.body.YOffset()
 	if m.open {
 		m.body.SetWidth(m.width)
-		m.body.SetHeight(max(1, m.height-headerLines-5))
+		m.body.SetHeight(max(1, m.height-headerLines-5-seaGap(m.width, m.height)))
 		m.body.SetContent(m.content())
 		m.body.SetYOffset(offset)
 		return
 	}
 	text, line := m.list()
 	m.body.SetWidth(m.listWidth())
-	m.body.SetHeight(max(2, m.height-headerLines-3))
+	m.body.SetHeight(max(1, m.height-headerLines-3-seaGap(m.width, m.height)))
 	m.body.SetContent(text)
 	switch height := m.body.Height(); {
 	case line-1 < offset:
 		offset = max(0, line-1) // the line above can be the name of the domain
-	case line+1 > offset+height:
-		offset = line + 1 - height
+	case line+m.rowHeight() > offset+height:
+		offset = line + min(height, m.rowHeight()) - height
 	}
 	m.body.SetYOffset(offset)
 }
 
 // list renders one line for each task, and says which line is the selected one.
 func (m resultsModel) list() (text string, selected int) {
-	id := 0
-	for _, t := range m.tasks {
-		id = max(id, len(t.ID))
-	}
 	var lines []string
 	place := 0
 	for i, d := range m.domains {
@@ -188,27 +187,51 @@ func (m resultsModel) list() (text string, selected int) {
 		}
 		lines = append(lines, d.title())
 		for _, t := range d.tasks {
-			edge, name := " ", lipgloss.NewStyle()
+			edge := " "
 			if place == m.selected {
-				edge, name, selected = cyan.Render("▌"), cyan.Bold(true), len(lines)
+				edge, selected = themedAccent(m.exam.ID, m.appearance, m.style != "light").Render("▌"), len(lines)
 			}
 			mark, note := scoreOf(resultOf(m.exam, t), t.Minutes)
-			lines = append(lines, edge+" "+mark+" "+name.Render(fmt.Sprintf("%-*s", id, t.ID))+"  "+note)
+			title := t.Title
+			if title == "" {
+				title = t.ID
+			}
+			rows := []string{edge + " " + mark + " " + bold.Render(title)}
+			if m.rowHeight() > 1 {
+				rows = append(rows, "    "+faint.Render(t.ID)+" · "+note)
+			} else {
+				rows[0] += faint.Render(" · " + t.ID)
+			}
+			for _, row := range rows {
+				row = ansi.Truncate(row, m.listWidth(), "…")
+				if place == m.selected {
+					row = paint(selectionSurface(m.appearance, m.style != "light").Width(m.listWidth()), row)
+				}
+				lines = append(lines, row)
+			}
 			place++
 		}
 	}
-	return lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(strings.Join(lines, "\n")), selected
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, m.listWidth(), "…")
+	}
+	return strings.Join(lines, "\n"), selected
+}
+
+func (m resultsModel) rowHeight() int {
+	if m.height >= 20 {
+		return 2
+	}
+	return 1
 }
 
 // listWidth is the space for the list. It is all of it when the terminal has no
 // room for the checks of the selected task.
 func (m resultsModel) listWidth() int {
-	const gap, least = 3, 40
-	text, _ := m.list()
-	if width := lipgloss.Width(text); width+gap+least <= m.width {
-		return width
+	if m.width >= 110 && m.height >= 18 {
+		return m.width - 43
 	}
-	return m.width
+	return max(1, m.width)
 }
 
 // checks renders the results of the selected task.
@@ -223,7 +246,17 @@ func (m resultsModel) checks(width int) string {
 	case len(r.Results) == 0:
 		b.WriteString("There are no results for this task.\n")
 	default:
-		writeChecks(&b, r.Results)
+		got, total := state.Score(r.Results)
+		fmt.Fprintf(&b, "%s\n\n", bold.Render(fmt.Sprintf("%d of %d points", got, total)))
+		for _, passed := range []bool{false, true} {
+			var group []state.Result
+			for _, check := range r.Results {
+				if check.Passed == passed {
+					group = append(group, check)
+				}
+			}
+			writeChecks(&b, group)
+		}
 	}
 	b.WriteString("\n" + faint.Render("Do it again, with your own clock:") + "\nseatrials start " + t.ID)
 	return box(width).Render(b.String())
@@ -241,16 +274,29 @@ func (m resultsModel) content() string {
 }
 
 func (m resultsModel) View() tea.View {
-	cut := lipgloss.NewStyle().MaxWidth(max(1, m.width))
+	cut := func(s string) string { return ansi.Truncate(s, max(1, m.width), "…") }
 	line := faint.Render(strings.Repeat("─", max(0, m.width)))
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
-	title, score, clock := examScore(m.exam, m.all, m.width)
+	space := m.width - brandSpace(m.width, m.height)
+	verdict, colour := "NOT PASSED", red
+	if m.exam.Passed() {
+		verdict, colour = "PASSED", green
+	}
+	title := themedAccent(m.exam.ID, m.appearance, m.style != "light").Bold(true).Render(strings.ToUpper(m.exam.ID)) + " · " + bold.Render("Mock exam results") + "  " + colour.Bold(true).Render(verdict)
+	if space < 55 {
+		title = bold.Render(strings.ToUpper(m.exam.ID)+" results") + " · " + colour.Bold(true).Render(verdict)
+	}
+	score := colour.Bold(true).Render(fmt.Sprintf("%d%%", m.exam.Score())) + faint.Render(fmt.Sprintf(" · %d%% to pass", m.exam.Pass))
+	if space >= 65 {
+		score += "  " + Bar(float64(m.exam.Score())/100, 16, colour)
+	}
+	clock := faint.Render(fmt.Sprintf("Time %s / %s · %d of %d tasks opened", duration(m.exam.Used(nil, time.Time{})), duration(m.exam.Limit()), m.exam.Started(), len(m.exam.Tasks)))
 	keys := []string{key("↑↓", "choose"), key("enter", "checks and solution"), key("q", "close")}
 	body, bar := m.body.View(), ""
 	if m.open {
 		t := m.tasks[m.selected]
 		mark, note := scoreOf(resultOf(m.exam, t), t.Minutes)
-		title, score, clock = "  "+bold.Render(t.ID), "  "+mark+" "+note, "  "+faint.Render(fmt.Sprintf("Task %d of %d · %s", m.selected+1, len(m.tasks), t.Domain))
+		title, score, clock = bold.Render(t.Title)+faint.Render(" · "+t.ID), mark+" "+note, faint.Render(fmt.Sprintf("Task %d of %d · %s", m.selected+1, len(m.tasks), t.Domain))
 		bar = " "
 		for i, name := range [resultTabs]string{"1 Checks", "2 Task", "3 Solution"} {
 			s := lipgloss.NewStyle()
@@ -259,7 +305,7 @@ func (m resultsModel) View() tea.View {
 			}
 			bar += s.Render(" "+name+" ") + "  "
 		}
-		bar = cut.Render(bar) + "\n\n"
+		bar = cut(bar) + "\n\n"
 		keys = []string{key("1-3", "tabs")}
 		if m.selected > 0 {
 			keys = append(keys, key("p", "prev"))
@@ -275,8 +321,8 @@ func (m resultsModel) View() tea.View {
 	if !m.body.AtBottom() {
 		help += "   " + yellow.Render("↓ more below")
 	}
-	v := tea.NewView(cut.Render(title) + "\n" + cut.Render(score) + "\n" + cut.Render(clock) + "\n" +
-		line + "\n" + bar + body + "\n" + line + "\n" + cut.Render("  "+help))
+	v := tea.NewView(branded(m.width, m.height, title, score, clock) + "\n" +
+		seaLine(m.width, m.height, themedAccent(m.exam.ID, m.appearance, m.style != "light")) + "\n" + strings.Repeat("\n", seaGap(m.width, m.height)) + bar + body + "\n" + line + "\n" + cut("  "+help))
 	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
 	return v

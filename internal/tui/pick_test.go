@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/state"
@@ -21,7 +22,7 @@ func TestPick(t *testing.T) {
 		if i > 5 {
 			domain = "Storage"
 		}
-		all = append(all, &task.Task{ID: fmt.Sprintf("task-%02d", i), Exam: exam, Title: "T", Domain: domain, Minutes: 5})
+		all = append(all, &task.Task{ID: fmt.Sprintf("task-%02d", i), Exam: exam, Title: fmt.Sprintf("Task %02d", i), Domain: domain, Minutes: 5})
 	}
 	solved := state.Best{Points: 1, Total: 1}
 	finished := time.Now()
@@ -63,25 +64,25 @@ func TestPick(t *testing.T) {
 		}
 	}
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 64, Height: 14})
-	shows("ONE  First exam", "0 of 12 tasks solved", "▌ ▶ task-01   5 min  T · in progress", "enter continue")
+	shows("ONE  First exam", "0 of 12 tasks solved", "▌ ▶ Task 01", "5 min", "enter continue")
 	press(tea.KeyDown)
-	shows("▌ ○ task-02   5 min", "enter start")
+	shows("▌ ○ Task 02", "enter start")
 	for i := 3; i < 12; i++ {
 		press(tea.KeyDown)
-		shows(fmt.Sprintf("▌ ○ task-%02d", i))
+		shows(fmt.Sprintf("▌ ○ Task %02d", i))
 	}
 	press(tea.KeyDown)
-	shows("▌ ○ task-11")
+	shows("▌ ○ Task 11")
 	for i := 10; i >= 0; i-- {
 		press(tea.KeyUp)
 		mark := "○"
 		if i == 1 {
 			mark = "▶" // the task in progress
 		}
-		shows(fmt.Sprintf("▌ %s task-%02d", mark, i))
+		shows(fmt.Sprintf("▌ %s Task %02d", mark, i))
 	}
 	press(tea.KeyUp)
-	shows("Networking 40% of the exam", "▌ ○ task-00")
+	shows("Networking · 40% · 0/6 solved", "▌ ○ Task 00")
 
 	if cmd := press(tea.KeyDown, tea.KeyEnter); cmd == nil || !m.(pickModel).chosen || m.(pickModel).selected != 1 {
 		t.Errorf("enter does not choose task-01: %+v", m)
@@ -94,17 +95,17 @@ func TestPick(t *testing.T) {
 	// With more room, the details show next to the list.
 	m = newPick(all, &state.State{Best: map[string]state.Best{"task-00": solved}})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 66, Height: 14})
-	shows("▌ ○ task-01   5 min", "│ T", "Networking 40%   ", "Time    5 minutes", "Best    not done yet")
+	shows("▌ ○ Task 01", "Networking · 40% · 1/6 solved")
 	press(tea.KeyUp)
-	shows("Best    solved in 00:00")
+	shows("▌ ✓ Task 00")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
-	shows("task-00   5 min  T · solved in 00:00", "│ T")
+	shows("▌ ✓ Task 00", "TASK PREVIEW", "│ Task 00", "Best    solved in 00:00")
 
 	// Tab goes to the first task of the next domain, and around the end.
 	press(tea.KeyTab)
-	shows("▌ ○ task-06", "Storage 60%")
+	shows("▌ ○ Task 06", "Storage · 60%")
 	press(tea.KeyTab)
-	shows("▌ ✓ task-00")
+	shows("▌ ✓ Task 00")
 
 	// The filter finds the words in any order, and its letters are not keys.
 	write := func(text string) {
@@ -113,17 +114,61 @@ func TestPick(t *testing.T) {
 		}
 	}
 	write("/STORAGE 7")
-	shows("/ STORAGE 7", "1 of 12 tasks", "▌ ○ task-07", "enter keep the filter")
+	shows("/ STORAGE 7", "1 of 12 tasks", "▌ ○ Task 07", "enter keep the filter")
 	write("q")
 	shows("No task has this text.", "0 of 12 tasks")
 	press(tea.KeyDown, tea.KeyTab)
 	press(tea.KeyBackspace, tea.KeyEnter)
-	shows("▌ ○ task-07", "enter start")
+	shows("▌ ○ Task 07", "enter start")
 	press(tea.KeyEscape)
-	shows("▌ ○ task-07", "1 of 12 tasks solved")
+	shows("▌ ○ Task 07", "1 of 12 tasks solved")
 	write("/zzz")
 	press(tea.KeyEnter)
 	if cmd := press(tea.KeyEnter); cmd != nil || m.(pickModel).chosen {
 		t.Error("enter chooses a task from an empty list")
+	}
+}
+
+func TestPickResponsiveTitles(t *testing.T) {
+	e := &task.Exam{ID: "cka", Name: "CKA", Title: "Kubernetes Administrator", Domains: map[string]int{"Networking": 40}}
+	var all []*task.Task
+	for i := range 15 {
+		all = append(all, &task.Task{ID: fmt.Sprintf("internal-identifier-%02d", i), Title: fmt.Sprintf("Repair deployment %02d — a long title for a narrow terminal", i), Exam: e, Domain: "Networking", Minutes: 15})
+	}
+	for _, size := range [][2]int{{24, 8}, {40, 14}, {80, 24}, {100, 24}, {140, 40}} {
+		for _, theme := range themeIDs() {
+			m := newPick(all, &state.State{})
+			m.width, m.height, m.appearance, m.dark = size[0], size[1], theme, theme.dark(true)
+			m.layout()
+			for range len(all) {
+				out := ansi.Strip(m.View().Content)
+				if lipgloss.Height(out) != size[1] {
+					t.Errorf("%v: wrong height", size)
+				}
+				for _, line := range strings.Split(out, "\n") {
+					if lipgloss.Width(line) > size[0] {
+						t.Errorf("%v: overflow %q", size, line)
+					}
+				}
+				want := fmt.Sprintf("▌ ○ Repair deployment %02d", m.selected)
+				if size[0] < 40 {
+					want = "▌ ○ Repair depl"
+				}
+				if !strings.Contains(out, want) {
+					t.Errorf("%v: selected title missing:\n%s", size, out)
+				}
+				if size[0] >= 100 && !strings.Contains(out, "TASK PREVIEW") {
+					t.Error("details missing")
+				}
+				next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+				m = next.(pickModel)
+			}
+		}
+	}
+	m := newPick(nil, &state.State{})
+	m.width, m.height = 40, 14
+	m.layout()
+	if !strings.Contains(ansi.Strip(m.View().Content), "No task has this text") {
+		t.Error("empty list is not explained")
 	}
 }

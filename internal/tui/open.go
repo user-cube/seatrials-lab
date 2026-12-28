@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/user-cube/seatrials-lab/internal/lab"
 	"github.com/user-cube/seatrials-lab/internal/state"
@@ -21,9 +24,13 @@ type openModel struct {
 	host int
 	line int
 	// set is the place in toolChoices, and tool the selected one of lab.Tools.
-	set, tool int
-	chosen    bool
-	width     int
+	set, tool  int
+	chosen     bool
+	width      int
+	height     int
+	appearance appearance
+	dark       bool
+	body       viewport.Model
 }
 
 // The lines of the form.
@@ -49,7 +56,7 @@ func toolChoices() []string {
 
 func newOpenModel(first state.Open, host int) openModel {
 	first.Version = first.Minor()
-	m := openModel{open: first, host: host}
+	m := openModel{open: first, host: host, body: viewport.New()}
 	if first.Tools != "" {
 		m.set = len(lab.Toolsets) + 1
 		if i := slices.IndexFunc(lab.Toolsets, func(s lab.Toolset) bool { return s.Tools == first.Tools }); i >= 0 {
@@ -64,7 +71,9 @@ func (m openModel) own() bool { return m.set == len(lab.Toolsets)+1 }
 // OpenForm asks for the nodes of an open lab. The result is nil when the user
 // closes it.
 func OpenForm(ctx context.Context, first state.Open, host int) (*state.Open, error) {
-	end, err := tea.NewProgram(newOpenModel(first, host), tea.WithContext(ctx)).Run()
+	m := newOpenModel(first, host)
+	m.dark = lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
+	end, err := runProgram(m, tea.WithContext(ctx))
 	if errors.Is(err, tea.ErrProgramKilled) {
 		return nil, context.Canceled
 	}
@@ -79,25 +88,32 @@ func (m openModel) Init() tea.Cmd { return nil }
 func (m openModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
+		m.width, m.height = msg.Width, msg.Height
 	case tea.KeyPressMsg:
 		switch msg.String() {
+		case "pgdown", "pgup":
+			if msg.String() == "pgdown" {
+				m.body.SetYOffset(m.body.YOffset() + m.body.Height())
+			} else {
+				m.body.SetYOffset(m.body.YOffset() - m.body.Height())
+			}
+			return m, nil
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
 		case "enter":
 			m.chosen = true
 			return m, tea.Quit
 		case "up", "k", "shift+tab":
-			if m.line == lineOwn && m.tool >= toolColumns {
-				m.tool -= toolColumns
+			if m.line == lineOwn && m.tool >= m.columns() {
+				m.tool -= m.columns()
 			} else {
 				m.line = max(0, m.line-1)
 			}
 		case "down", "j", "tab":
 			switch {
 			case m.line == lineOwn:
-				if m.tool+toolColumns < len(lab.Tools) {
-					m.tool += toolColumns
+				if m.tool+m.columns() < len(lab.Tools) {
+					m.tool += m.columns()
 				}
 			case m.line < lineTools || m.own():
 				m.line++
@@ -114,6 +130,7 @@ func (m openModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	m.layout()
 	return m, nil
 }
 
@@ -171,33 +188,144 @@ func (m *openModel) toggle(id string) {
 	m.open.Tools, _ = lab.ParseTools(strings.Join(ids, ","))
 }
 
-func (m openModel) View() tea.View {
+func (m openModel) formWidth() int {
+	if m.width >= 110 && m.height >= 20 {
+		return m.width - 43
+	}
+	return max(1, m.width)
+}
+
+func (m openModel) columns() int { return min(toolColumns, max(1, (m.formWidth()-4)/22)) }
+
+func (m openModel) fieldHelp() string {
+	switch m.line {
+	case lineMasters:
+		return "Choose 1, 3 or 5 control-plane nodes. More than one adds an API load balancer."
+	case lineWorkers:
+		return "Worker nodes run your workloads. Choose between 0 and 10."
+	case lineCluster:
+		return "Start with a working Kubernetes cluster, or clean machines for kubeadm practice."
+	case lineVersion:
+		return "Choose an older Kubernetes version to practise an upgrade."
+	case lineTools:
+		return "Choose an exam's toolset, none, or my own to select individual tools."
+	default:
+		return "Space selects a tool. Required dependencies are selected automatically."
+	}
+}
+
+// indented wraps a text in the form, with the margin in each of its lines.
+func (m openModel) indented(text string) string {
+	return lipgloss.NewStyle().Width(max(1, m.formWidth()-2)).MarginLeft(2).Render(text)
+}
+
+func (m openModel) form() (string, int) {
 	cluster, version, about := "ready to use", m.open.Version, lab.ToolNames(m.open.Tools)
 	if m.open.Empty {
 		cluster, version, about = "none, I create it", "none", "They need a cluster."
 	}
-	var b strings.Builder
-	b.WriteString("\n  " + bold.Render("Open lab") + faint.Render("  your own nodes, without a task") + "\n\n")
+	var lines []string
+	selected := 0
 	for i, row := range [][2]string{{"Masters", fmt.Sprint(m.open.Masters)}, {"Workers", fmt.Sprint(m.open.Workers)}, {"Cluster", cluster}, {"Version", version}, {"Tools", toolChoices()[m.set]}} {
 		mark, value := "  ", "  "+row[1]
 		if i == m.line {
 			mark, value = cyan.Render("▌ "), cyan.Render("‹ ")+bold.Render(row[1])+cyan.Render(" ›")
 		}
-		fmt.Fprintf(&b, "  %s%-10s%s\n", mark, row[0], value)
+		text := fmt.Sprintf("  %s%-10s%s", mark, row[0], value)
+		text = ansi.Truncate(text, m.formWidth(), "…")
+		if i == m.line {
+			selected = len(lines)
+			text = paint(selectionSurface(m.appearance, m.dark).Width(m.formWidth()), text)
+		}
+		lines = append(lines, text)
 	}
 	if m.own() {
-		b.WriteString("\n" + m.ownTools())
+		lines = append(lines, "", bold.Render("  Select tools · Space to toggle"))
+		if m.line == lineOwn {
+			selected = len(lines) + m.tool/m.columns()
+		}
+		lines = append(lines, strings.Split(strings.TrimRight(m.ownTools(), "\n"), "\n")...)
 	} else {
-		b.WriteString("              " + faint.Render(about) + "\n")
+		lines = append(lines, strings.Split(m.indented(faint.Render(about)), "\n")...)
 	}
-	b.WriteString("\n  " + openCost(&m.open, m.host) + "\n")
+	lines = append(lines, "", strings.TrimRight(m.indented(m.fieldHelp()), "\n"))
+	if m.formWidth() == m.width {
+		lines = append(lines, "", bold.Render("  Configuration summary"),
+			strings.TrimRight(m.indented(openCost(&m.open, m.host)), "\n"),
+			faint.Render("  Separate from your task labs."))
+	}
+	text := strings.Join(lines, "\n")
+	clipped := strings.Split(text, "\n")
+	for i, line := range clipped {
+		clipped[i] = ansi.Truncate(line, m.formWidth(), "…")
+	}
+	return strings.Join(clipped, "\n"), selected
+}
+
+func (m *openModel) layout() {
+	if m.width == 0 {
+		return
+	}
+	text, selected := m.form()
+	m.body.SetWidth(m.formWidth())
+	m.body.SetHeight(max(1, m.height-6-seaGap(m.width, m.height)))
+	m.body.SetContent(text)
+	if selected < m.body.YOffset() {
+		m.body.SetYOffset(selected)
+	}
+	if selected >= m.body.YOffset()+m.body.Height() {
+		m.body.SetYOffset(selected - m.body.Height() + 1)
+	}
+}
+
+func (m openModel) summary() string {
+	cluster := "Kubernetes " + m.open.Version
+	if m.open.Empty {
+		cluster = "Clean machines · no Kubernetes"
+	}
+	workers, tools := "workers", lab.ToolNames(m.open.Tools)
+	if m.open.Workers == 1 {
+		workers = "worker"
+	}
+	if m.open.Tools == "" {
+		tools = "none"
+	}
+	text := bold.Render("CONFIGURATION SUMMARY") + "\n\n" +
+		fmt.Sprintf("%d control-plane · %d %s\n", m.open.Masters, m.open.Workers, workers) + cluster + "\n\n" +
+		openCost(&m.open, m.host) + "\n\n" + bold.Render("Tools") + "\n" + tools + "\n\n" +
+		faint.Render("Separate from your task labs.\nNo task and no timer.\n\nEnter submits this configuration;\nno machines change while editing.")
+	return lipgloss.NewStyle().Width(38).Render(text)
+}
+
+func (m openModel) View() tea.View {
 	key := func(k, text string) string { return cyan.Render(k) + faint.Render(" "+text) }
 	help := key("↑↓", "choose") + "   " + key("←→", "change")
 	if m.line == lineOwn {
 		help = key("↑↓←→", "choose") + "   " + key("space", "mark")
 	}
-	b.WriteString("\n  " + help + "   " + key("enter", "create") + "   " + key("q", "close") + "\n")
-	v := tea.NewView(lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(b.String()))
+	help += "   " + key("enter", "create") + "   " + key("q", "close")
+	if m.width < 75 {
+		help = key("←→", "change") + "  " + key("enter", "create") + "  " + key("q", "close")
+	}
+	if m.line == lineOwn && m.width < 75 {
+		help = key("space", "mark") + "  " + key("enter", "create") + "  " + key("q", "close")
+	}
+	cut := func(s string) string { return ansi.Truncate(s, max(1, m.width), "…") }
+	line := faint.Render(strings.Repeat("─", max(0, m.width)))
+	body := m.body.View()
+	if m.formWidth() < m.width {
+		body = beside(body, m.summary(), m.body.Height())
+	}
+	status := fmt.Sprintf("  %d VMs · %d GB memory", len(lab.OpenNodes(&m.open)), lab.OpenMemory(&m.open))
+	if lab.TooMuch(&m.open, m.host) {
+		status = yellow.Render(status + " · This can be too much for your computer.")
+	}
+	if !m.body.AtBottom() {
+		status += faint.Render(" · ↓ more below")
+	}
+	v := tea.NewView(branded(m.width, m.height, cyan.Bold(true).Render("Open lab")+faint.Render(" / Configure your environment"),
+		faint.Render("↑↓ field · ←→ value · PgUp/PgDn scroll")) + "\n" + seaLine(m.width, m.height, cyan) + "\n" + strings.Repeat("\n", seaGap(m.width, m.height)) + body + "\n" + line + "\n" + cut(status) + "\n" + cut("  "+help))
+	v.AltScreen = true
 	v.WindowTitle = "Sea Trials"
 	return v
 }
@@ -215,11 +343,15 @@ func (m openModel) ownTools() string {
 		if m.line == lineOwn && i == m.tool {
 			pointer, name = cyan.Render("▌ "), bold.Render(name)
 		}
-		if i%toolColumns == 0 {
+		if i%m.columns() == 0 {
 			b.WriteString("    ")
 		}
-		b.WriteString(pointer + mark + name)
-		if i%toolColumns == toolColumns-1 || i == len(lab.Tools)-1 {
+		cell := pointer + mark + name
+		if m.line == lineOwn && i == m.tool {
+			cell = paint(selectionSurface(m.appearance, m.dark), cell)
+		}
+		b.WriteString(cell)
+		if i%m.columns() == m.columns()-1 || i == len(lab.Tools)-1 {
 			b.WriteString("\n")
 		}
 	}

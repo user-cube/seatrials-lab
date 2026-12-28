@@ -6,7 +6,9 @@
 
 Hands-on practice for the CKA, CKAD, CKS, CKNE, ICA, CNPE and LFCS exams. `seatrials` prepares a problem on a real Kubernetes cluster, or on Linux without one for the LFCS, in virtual machines on your computer, and checks your result.
 
-![A task on the left, and a terminal with kubectl on the right](docs/images/task.png)
+![A task with its statement on the left and validation results on the right](docs/images/task.png)
+
+The screenshots and interface tour below use illustrative progress rendered by the app; they are not recordings of a live cluster.
 
 It is part of [Sea Trials](https://seatrials.ruicoelho.dev), where you can read every task for the [CKA](https://seatrials.ruicoelho.dev/cka-tasks), the [CKAD](https://seatrials.ruicoelho.dev/ckad-tasks), the [CKS](https://seatrials.ruicoelho.dev/cks-tasks), the [CKNE](https://seatrials.ruicoelho.dev/ckne-tasks), the [ICA](https://seatrials.ruicoelho.dev/ica-tasks), the [CNPE](https://seatrials.ruicoelho.dev/cnpe-tasks) and the [LFCS](https://seatrials.ruicoelho.dev/lfcs-tasks).
 
@@ -33,9 +35,11 @@ Later, use the menu to continue what you were doing, choose an exam, take a mock
 
 ![The menu, with a task in progress, the exams with the number of tasks solved, the mock exam and the open lab](docs/images/menu.png)
 
-The tutorial, without the wait for the machines:
+Press **t** in the menu to choose the colours: the ones of your terminal, or one of 8 themes, such as Sea Trials blue, Dracula, Nord or Solarized Light. Preview with the arrows, save with Enter or cancel with Esc.
 
-![The tutorial from start to end: check the task, open the solution, use a shell and check again](docs/images/tour.gif)
+A quick interface tour: the home menu, task picker, task, checks and open-lab configuration:
+
+![An illustrative tour of the Sea Trials terminal interface](docs/images/ui-tour.gif)
 
 ## Do a task
 
@@ -55,7 +59,9 @@ The tutorial, without the wait for the machines:
 
 3. Press `c` in the first terminal to check your work. Then `3` shows the solution, one step at a time, and `n` starts the next task when this one is solved.
 
-   ![A task after a check: two of three checks passed, and the third one says what it expected and what it found](docs/images/checks.png)
+   ![A task after a check: two of four checks passed, with failed checks shown first](docs/images/checks.png)
+
+   On a wide terminal, checks appear beside the task; **p** hides or shows that panel. Press **?** for keyboard shortcuts.
 
 4. When you finish, press `x` to delete the machines. Your best results stay. To stop the machines and keep your work, use `seatrials down`.
 
@@ -69,7 +75,7 @@ Ten tasks, one clock, and no help until the end. Then you see your score, and th
 seatrials cka --exam
 ```
 
-![The results of a mock exam: 84%, with the points and the time of each task, and the checks of the selected one](docs/images/results.png)
+![Illustrative mock-exam results, with task titles, points, times and the selected task's checks](docs/images/results.png)
 
 ## Open labs
 
@@ -78,6 +84,8 @@ Your own machines, without a task. This asks what you want:
 ```bash
 seatrials open
 ```
+
+![Open-lab configuration with a summary of nodes, tools and estimated memory](docs/images/open.png)
 
 - **Nodes:** 1, 3 or 5 masters, and up to 10 workers. With more than one master, there is a load balancer too.
 - **Cluster:** ready to use, or empty machines to create it yourself with `kubeadm`.
