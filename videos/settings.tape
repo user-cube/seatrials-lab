@@ -1,9 +1,12 @@
 Set Shell bash
 Set FontFamily "Menlo"
-Set FontSize 20
-Set Width 1280
-Set Height 780
-Set Padding 24
+Set FontSize 25
+# The spaces of a normal terminal. Without these, the text looks flat.
+Set LetterSpacing 0
+Set LineHeight 1.2
+Set Width 1600
+Set Height 1120
+Set Padding 30
 Set Framerate 25
 Set TypingSpeed 55ms
 Set WaitTimeout 400s

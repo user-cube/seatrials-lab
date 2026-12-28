@@ -25,7 +25,7 @@ Sleep 5s
 # pt: 2. Lê os eventos. Com mais de um Pod, junta --show-events.
 Type "k describe pod -n shop -l app=web --show-events | grep 'probe failed' | cut -c1-200"
 Enter
-Wait+Screen /refused/
+Wait /\$$/
 Sleep 1s
 
 # en: Readiness asks for a page that does not exist. Liveness uses a wrong port.

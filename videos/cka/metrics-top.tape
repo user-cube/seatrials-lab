@@ -18,7 +18,7 @@ Wait /\$$/
 Sleep 2.5s
 Type "k logs -n kube-system deploy/metrics-server | grep Failed | tail -1"
 Enter
-Wait+Screen /no such host/
+Wait /\$$/
 Sleep 1s
 
 # en: It looks for the nodes by their names, which the Pods can not resolve
